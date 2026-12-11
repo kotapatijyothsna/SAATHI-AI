@@ -1,0 +1,39 @@
+databases:
+  - name: saathi-ai-db
+    plan: free
+    databaseName: saathi_ai
+    user: saathi_user
+
+services:
+  - type: web
+    name: saathi-ai-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: alembic -c backend/alembic.ini upgrade head && uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: saathi-ai-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: auto
+      - key: FRONTEND_URL
+        sync: false
+      # Render free instances have 512 MB RAM, which is insufficient for Whisper Small (~460 MB model + runtime).
+      # Set ENABLE_LOCAL_WHISPER=true only when deploying on a 2 GB+ instance or dedicated speech worker.
+      - key: ENABLE_LOCAL_WHISPER
+        value: "false"
+      - key: WHISPER_MODEL
+        value: small
+      - key: WHISPER_DEVICE
+        value: cpu
+      - key: WHISPER_COMPUTE_TYPE
+        value: int8
