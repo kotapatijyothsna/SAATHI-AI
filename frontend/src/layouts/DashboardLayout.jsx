@@ -1,47 +1,86 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Bell,
-  Brain,
   CalendarClock,
   CheckSquare,
+  Contrast,
   HeartHandshake,
   Home,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   MessageSquare,
+  Mic,
+  Pill,
   Settings,
-  ShieldCheck,
+  ShieldAlert,
+  Type,
   Users,
+  Volume2,
   X,
 } from "lucide-react";
+import { useAccessibility } from "../context/AccessibilityContext";
 import { useAuth } from "../context/AuthContext";
+import { initSoundUnlockListeners, playAlertSound, setSoundPrefs, unlockAudio } from "../services/soundService";
 import api from "../services/api";
 
-const NAV_ITEMS = [
-  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/chat", label: "AI Companion", icon: MessageSquare },
-  { to: "/routines", label: "My Routine", icon: CheckSquare },
-  { to: "/reminders", label: "Reminders", icon: CalendarClock },
-  { to: "/safety", label: "Safety", icon: ShieldCheck },
-  { to: "/contacts", label: "Trusted Contacts", icon: Users },
-  { to: "/household", label: "Household", icon: Home },
-  { to: "/social", label: "Social Connections", icon: HeartHandshake },
-  { to: "/memory", label: "Memory", icon: Brain },
-  { to: "/settings", label: "Settings", icon: Settings },
+const FULL_NAV_ITEMS = [
+  { to: "/dashboard", labelEn: "Dashboard", labelTe: "హోమ్", icon: LayoutDashboard, essential: true },
+  { to: "/chat", labelEn: "AI Companion", labelTe: "AI సహాయకుడు", icon: MessageSquare, essential: true },
+  { to: "/voice", labelEn: "Voice Assistant", labelTe: "వాయిస్ సహాయం", icon: Mic, essential: true },
+  { to: "/medications", labelEn: "Medication Notes", labelTe: "మందుల నోట్స్", icon: Pill, essential: true },
+  { to: "/safety", labelEn: "SOS Emergency", labelTe: "SOS అత్యవసరం", icon: ShieldAlert, essential: true },
+  { to: "/contacts", labelEn: "Trusted Contacts", labelTe: "నమ్మకమైన వ్యక్తులు", icon: Users, essential: true },
+  { to: "/social", labelEn: "Social Connection", labelTe: "కుటుంబం", icon: HeartHandshake, essential: true },
+  { to: "/reminders", labelEn: "Reminders", labelTe: "రిమైండర్లు", icon: CalendarClock, essential: false },
+  { to: "/routines", labelEn: "My Routine", labelTe: "దినచర్య", icon: CheckSquare, essential: false },
+  { to: "/household", labelEn: "Household", labelTe: "ఇంటి పనులు", icon: Home, essential: false },
+  { to: "/notifications", labelEn: "Notifications", labelTe: "నోటిఫికేషన్లు", icon: Bell, essential: true },
+  { to: "/settings", labelEn: "Settings", labelTe: "సెట్టింగ్స్", icon: Settings, essential: true },
 ];
 
 export default function DashboardLayout() {
   const { user, logout } = useAuth();
+  const {
+    preferred_language: lang,
+    font_scale: fontScale,
+    high_contrast: highContrast,
+    captions_enabled: captionsEnabled,
+    elderly_mode: elderlyMode,
+    low_literacy_mode: lowLiteracyMode,
+    captionText,
+    setCaptionText,
+    updateAccessibility,
+    t,
+  } = useAccessibility();
+
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
+  const [visualAlert, setVisualAlert] = useState(null);
   const [browserPerm, setBrowserPerm] = useState(() =>
     typeof window !== "undefined" && "Notification" in window ? window.Notification.permission : "unsupported"
   );
   const seenIdsRef = useRef(null);
+
+  useEffect(() => {
+    initSoundUnlockListeners();
+    api
+      .get("/notifications/preferences")
+      .then(({ data }) => {
+        setSoundPrefs({ sound_enabled: data.sound_enabled, sound_volume: data.sound_volume });
+      })
+      .catch(() => {});
+
+    const onVisualAlert = (ev) => {
+      setVisualAlert(ev.detail);
+    };
+    window.addEventListener("saathi-visual-alert", onVisualAlert);
+    return () => window.removeEventListener("saathi-visual-alert", onVisualAlert);
+  }, []);
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -51,16 +90,18 @@ export default function DashboardLayout() {
       } else {
         const newlyAdded = data.filter((item) => !item.is_read && !seenIdsRef.current.has(item.id));
         newlyAdded.forEach((item) => seenIdsRef.current.add(item.id));
-        if (
-          newlyAdded.length > 0 &&
-          typeof window !== "undefined" &&
-          "Notification" in window &&
-          window.Notification.permission === "granted"
-        ) {
+        if (newlyAdded.length > 0) {
           const latest = newlyAdded[0];
-          new window.Notification(latest.is_test ? `[Simulated Test] ${latest.title}` : latest.title, {
-            body: latest.message,
-          });
+          playAlertSound(`notif-${latest.id}`, latest.title);
+          if (
+            typeof window !== "undefined" &&
+            "Notification" in window &&
+            window.Notification.permission === "granted"
+          ) {
+            new window.Notification(latest.is_test ? `[Simulated Test] ${latest.title}` : latest.title, {
+              body: latest.message,
+            });
+          }
         }
       }
       setNotifications(data);
@@ -104,14 +145,22 @@ export default function DashboardLayout() {
     navigate("/login");
   };
 
+  const cycleFontScale = () => {
+    const next = fontScale === "normal" ? "large" : fontScale === "large" ? "xlarge" : "normal";
+    updateAccessibility({ font_scale: next });
+  };
+
+  const simplifiedNav = elderlyMode || lowLiteracyMode;
+  const visibleNav = simplifiedNav ? FULL_NAV_ITEMS.filter((i) => i.essential) : FULL_NAV_ITEMS;
+
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
+      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`} aria-label="Main Navigation">
         <div className="brand-row">
           <div className="brand-mark">S</div>
           <div style={{ flex: 1 }}>
             <div className="brand-title">SAATHI AI</div>
-            <div className="brand-sub">AI Life Companion</div>
+            <div className="brand-sub">{t("AI Life Companion", "AI జీవిత సహాయకుడు")}</div>
           </div>
           <button
             type="button"
@@ -124,15 +173,16 @@ export default function DashboardLayout() {
         </div>
 
         <nav className="nav-list" style={{ overflowY: "auto" }}>
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          {visibleNav.map(({ to, labelEn, labelTe, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
               onClick={() => setSidebarOpen(false)}
               className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+              style={simplifiedNav ? { padding: "0.9rem 1rem", fontSize: "1.02rem" } : undefined}
             >
-              <Icon size={18} />
-              <span>{label}</span>
+              <Icon size={simplifiedNav ? 22 : 18} />
+              <span>{t(labelEn, labelTe)}</span>
             </NavLink>
           ))}
         </nav>
@@ -144,14 +194,14 @@ export default function DashboardLayout() {
           </div>
           <button type="button" className="btn btn-secondary" onClick={handleLogout}>
             <LogOut size={16} />
-            <span>Sign out</span>
+            <span>{t("Sign out", "లాగ్ అవుట్")}</span>
           </button>
         </div>
       </aside>
 
       <div className="main-area">
-        <header className="topbar">
-          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+        <header className="topbar" style={{ flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
             <button
               type="button"
               className="btn btn-secondary btn-sm mobile-menu-btn"
@@ -160,10 +210,65 @@ export default function DashboardLayout() {
             >
               <Menu size={18} />
             </button>
-            <span className="badge badge-teal">Phase 2 · Voice & Safety Active</span>
+
+            <button
+              type="button"
+              className={`btn btn-sm ${elderlyMode ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => updateAccessibility({ elderly_mode: !elderlyMode })}
+              aria-pressed={elderlyMode}
+              aria-label="Toggle Elderly-Friendly Dashboard"
+            >
+              <span>{t(elderlyMode ? "Elderly Mode: On" : "Elderly Mode", elderlyMode ? "పెద్దల మోడ్: ఆన్" : "పెద్దల మోడ్")}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`btn btn-sm ${lowLiteracyMode ? "btn-teal" : "btn-secondary"}`}
+              onClick={() => updateAccessibility({ low_literacy_mode: !lowLiteracyMode })}
+              aria-pressed={lowLiteracyMode}
+              aria-label="Toggle Simple Guided Mode"
+            >
+              <span>{t(lowLiteracyMode ? "Simple Guide: On" : "Simple Guide", lowLiteracyMode ? "సులభ గైడ్: ఆన్" : "సులభ గైడ్")}</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => updateAccessibility({ preferred_language: lang === "en" ? "te" : "en" })}
+              aria-label="Switch language between English and Telugu"
+            >
+              <span>{lang === "en" ? "EN / తెలుగు" : "తెలుగు / EN"}</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={cycleFontScale}
+              aria-label={`Text size ${fontScale}`}
+              title="Cycle text size"
+            >
+              <Type size={14} />
+              <span>{fontScale === "normal" ? "A" : fontScale === "large" ? "A+" : "A++"}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`btn btn-sm ${highContrast ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => updateAccessibility({ high_contrast: !highContrast })}
+              aria-pressed={highContrast}
+              aria-label="Toggle High Contrast Mode"
+              title="High Contrast Mode"
+            >
+              <Contrast size={14} />
+            </button>
           </div>
 
-          <div style={{ position: "relative", display: "flex", alignItems: "center", gap: "0.75rem" }}>
+          <div style={{ position: "relative", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <Link to="/contacts" className="btn btn-secondary btn-sm" aria-label="Trusted Contacts Email Assistance">
+              <Mail size={15} />
+              <span>{t("Trusted Contacts", "నమ్మకమైన వ్యక్తులు")}</span>
+            </Link>
+
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -174,13 +279,15 @@ export default function DashboardLayout() {
               aria-label="Notifications"
             >
               <Bell size={16} />
-              <span>Alerts</span>
+              <span>{t("Alerts", "అలర్ట్‌లు")}</span>
               {unreadCount > 0 && <span className="badge badge-teal">{unreadCount}</span>}
             </button>
 
             {notifOpen && (
               <div
                 className="card"
+                role="region"
+                aria-label="Notifications panel"
                 style={{
                   position: "absolute",
                   right: 0,
@@ -193,7 +300,9 @@ export default function DashboardLayout() {
                 }}
               >
                 <div className="card-header" style={{ marginBottom: "0.65rem" }}>
-                  <h4 className="card-title" style={{ fontSize: "0.95rem" }}>Notifications</h4>
+                  <h4 className="card-title" style={{ fontSize: "0.95rem" }}>
+                    {t("Notifications", "నోటిఫికేషన్లు")}
+                  </h4>
                   <div style={{ display: "flex", gap: "0.35rem", alignItems: "center" }}>
                     {browserPerm === "default" && (
                       <button
@@ -216,7 +325,7 @@ export default function DashboardLayout() {
                 </div>
                 {notifications.length === 0 ? (
                   <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--text-muted)" }}>
-                    No notifications yet. Reminders and safety check-in updates will appear here.
+                    {t("No notifications yet.", "ఇంకా నోటిఫికేషన్లు లేవు.")}
                   </p>
                 ) : (
                   <div className="item-list">
@@ -260,9 +369,51 @@ export default function DashboardLayout() {
         </header>
 
         <main className="page-content">
+          {visualAlert && (
+            <div className="alert alert-warning" role="alert" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <strong>{visualAlert.label}:</strong> {visualAlert.reason}
+              </div>
+              <div style={{ display: "flex", gap: "0.4rem" }}>
+                <button
+                  type="button"
+                  className="btn btn-teal btn-sm"
+                  onClick={async () => {
+                    await unlockAudio();
+                    setVisualAlert(null);
+                  }}
+                >
+                  <Volume2 size={14} />
+                  <span>Enable Sound</span>
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setVisualAlert(null)}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>
+
+      {/* Live Speech Captions Bar */}
+      {captionsEnabled && captionText && (
+        <div className="caption-bar" role="status" aria-live="polite" aria-label="Live spoken captions">
+          <div>
+            <strong style={{ fontSize: "0.78rem", color: "#93c5fd", display: "block" }}>
+              {t("Captions", "క్యాప్షన్లు")}
+            </strong>
+            <span style={{ fontSize: "0.95rem" }}>{captionText}</span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setCaptionText("")}
+          >
+            {t("Hide", "దాచు")}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

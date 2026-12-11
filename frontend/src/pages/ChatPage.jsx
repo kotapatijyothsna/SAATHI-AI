@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   Bot,
   CheckCircle2,
+  Edit3,
+  Mail,
   Mic,
-  MicOff,
   Send,
-  Upload,
-  Volume2,
-  VolumeX,
+  ShieldCheck,
   XCircle,
 } from "lucide-react";
-import { useSpeech } from "../hooks/useSpeech";
+import { useAccessibility } from "../context/AccessibilityContext";
 import api from "../services/api";
 
 const QUICK_PROMPTS = [
@@ -21,39 +21,23 @@ const QUICK_PROMPTS = [
   "Add milk and eggs to my shopping list",
 ];
 
-function detectTelugu(text) {
-  return /[\u0C00-\u0C7F]/.test(text || "");
-}
-
 export default function ChatPage() {
+  const { elderly_mode: elderlyMode, t } = useAccessibility();
+
   const [messages, setMessages] = useState([]);
+  const [streamingReply, setStreamingReply] = useState("");
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
   const [aiConfigured, setAiConfigured] = useState(true);
-  const [voiceLang, setVoiceLang] = useState("auto");
-  const [autoSpeak, setAutoSpeak] = useState(true);
-  const [lastTranscriptInfo, setLastTranscriptInfo] = useState(null);
+  const [requireConfirm, setRequireConfirm] = useState(true);
+  const [lastLatencyMs, setLastLatencyMs] = useState(null);
+  const [pendingConfirmation, setPendingConfirmation] = useState(null);
+  const [editingActionIdx, setEditingActionIdx] = useState(null);
   const [error, setError] = useState("");
 
   const bottomRef = useRef(null);
-  const fileInputRef = useRef(null);
-
-  const {
-    ttsSupported,
-    hasTeluguVoice,
-    hasEnglishVoice,
-    isSpeaking,
-    isRecording,
-    voiceNotice,
-    micError,
-    setMicError,
-    speak,
-    stopSpeaking,
-    startRecording,
-    stopRecording,
-  } = useSpeech();
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     const loadInitial = async () => {
@@ -75,91 +59,135 @@ export default function ChatPage() {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, streamingReply, pendingConfirmation]);
 
   const sendMessage = async (textToSend) => {
     const clean = textToSend.trim();
-    if (!clean || sending) return;
+    if (!clean || inFlightRef.current || sending) return;
 
+    inFlightRef.current = true;
     setSending(true);
     setError("");
     setInput("");
+    setStreamingReply("");
+    setPendingConfirmation(null);
+    setEditingActionIdx(null);
+
+    const optimisticUserId = `temp-user-${Date.now()}`;
+    setMessages((prev) => [
+      ...prev,
+      { id: optimisticUserId, role: "user", content: clean, agents_used: [], actions: [] },
+    ]);
 
     try {
-      const { data } = await api.post("/chat/message", { message: clean });
-      setAiConfigured(Boolean(data.ai_configured));
-      setMessages((prev) => [...prev, data.user_message, data.assistant_message]);
-      if (autoSpeak && data.assistant_message?.content) {
-        const lang = data.response_language || (detectTelugu(data.assistant_message.content) ? "te" : "en");
-        speak(data.assistant_message.content, lang);
+      const token = localStorage.getItem("saathi_token");
+      const resp = await fetch("/api/chat/stream", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ message: clean, require_confirmation: requireConfirm }),
+      });
+
+      if (!resp.ok || !resp.body) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.detail || `Request failed (${resp.status})`);
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let finalPayload = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split("\n\n");
+        buffer = events.pop() || "";
+
+        for (const evt of events) {
+          const line = evt
+            .split("\n")
+            .find((l) => l.startsWith("data: "));
+          if (!line) continue;
+          const payload = JSON.parse(line.slice(6));
+          if (payload.type === "token" && payload.text) {
+            setStreamingReply((prev) => prev + payload.text);
+          } else if (payload.type === "done" && payload.response) {
+            finalPayload = payload.response;
+          }
+        }
+      }
+
+      if (finalPayload) {
+        setAiConfigured(Boolean(finalPayload.ai_configured));
+        if (finalPayload.latency_ms) {
+          setLastLatencyMs(finalPayload.latency_ms);
+        }
+        setStreamingReply("");
+        setMessages((prev) => [
+          ...prev.filter((m) => m.id !== optimisticUserId),
+          finalPayload.user_message,
+          finalPayload.assistant_message,
+        ]);
+
+        if (finalPayload.pending_confirmation && finalPayload.proposed_actions?.length > 0) {
+          setPendingConfirmation({
+            original_message: clean,
+            response_language: finalPayload.response_language || "en",
+            actions: finalPayload.proposed_actions,
+          });
+        }
       }
     } catch (err) {
-      setError(err.response?.data?.detail || "Failed to send message.");
+      setStreamingReply("");
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticUserId));
+      setError(err.message || "Failed to send message.");
     } finally {
+      inFlightRef.current = false;
       setSending(false);
     }
+  };
+
+  const handleConfirmPending = async () => {
+    if (!pendingConfirmation || inFlightRef.current || sending) return;
+    inFlightRef.current = true;
+    setSending(true);
+    setError("");
+    try {
+      const { data } = await api.post("/chat/confirm", pendingConfirmation);
+      setMessages((prev) => [...prev, data.user_message, data.assistant_message]);
+      setPendingConfirmation(null);
+      setEditingActionIdx(null);
+      window.dispatchEvent(new Event("saathi-notifications-updated"));
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not save confirmed action.");
+    } finally {
+      inFlightRef.current = false;
+      setSending(false);
+    }
+  };
+
+  const handleCancelPending = () => {
+    setPendingConfirmation(null);
+    setEditingActionIdx(null);
+  };
+
+  const updatePendingPayloadField = (idx, fieldKey, newVal) => {
+    setPendingConfirmation((prev) => {
+      if (!prev) return prev;
+      const nextActions = prev.actions.map((act, i) =>
+        i === idx ? { ...act, payload: { ...act.payload, [fieldKey]: newVal } } : act
+      );
+      return { ...prev, actions: nextActions };
+    });
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
     sendMessage(input);
-  };
-
-  const sendAudioBlob = async (blob, filename) => {
-    setTranscribing(true);
-    setError("");
-    setMicError("");
-    try {
-      const formData = new FormData();
-      formData.append("file", blob, filename);
-      formData.append("language", voiceLang);
-
-      const { data } = await api.post("/voice/chat", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-
-      const tr = data.transcription;
-      setLastTranscriptInfo(tr);
-
-      if (!tr.success) {
-        setMicError(tr.error || "Could not transcribe speech. Please try again or use text chat.");
-        return;
-      }
-
-      if (data.chat) {
-        setAiConfigured(Boolean(data.chat.ai_configured));
-        setMessages((prev) => [...prev, data.chat.user_message, data.chat.assistant_message]);
-        if (autoSpeak && data.chat.assistant_message?.content) {
-          const lang = data.chat.response_language || tr.detected_language || "en";
-          speak(data.chat.assistant_message.content, lang);
-        }
-      }
-    } catch (err) {
-      setMicError(err.response?.data?.detail || "Voice processing failed. You can continue using text chat.");
-    } finally {
-      setTranscribing(false);
-    }
-  };
-
-  const handleMicToggle = async () => {
-    if (isRecording) {
-      const blob = await stopRecording();
-      if (blob && blob.size > 0) {
-        const ext = blob.type.includes("ogg") ? "ogg" : "webm";
-        await sendAudioBlob(blob, `recording.${ext}`);
-      } else {
-        setMicError("No audio captured. Please try speaking again.");
-      }
-    } else {
-      await startRecording();
-    }
-  };
-
-  const handleAudioUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    await sendAudioBlob(file, file.name);
-    e.target.value = "";
   };
 
   return (
@@ -171,78 +199,42 @@ export default function ChatPage() {
         <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
           <Bot size={20} color="var(--primary)" />
           <div>
-            <h2 className="card-title">SAATHI AI Companion</h2>
+            <h2 className="card-title">{t("SAATHI AI Companion", "SAATHI AI సహాయకుడు")}</h2>
             <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
-              Text & Multilingual Voice (English / Telugu) · All 9 Agents Active
+              {t(
+                "High-Speed Streaming Chat (English / తెలుగు) · Confirmation System Active",
+                "వేగవంతమైన టెక్స్ట్ చాట్ (తెలుగు / ఇంగ్లీష్) · నిర్ధారణ వ్యవస్థ"
+              )}
             </div>
           </div>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-          <select
-            aria-label="Voice Language"
-            className="form-control"
-            style={{ width: "auto", padding: "0.35rem 0.6rem", fontSize: "0.82rem" }}
-            value={voiceLang}
-            onChange={(e) => setVoiceLang(e.target.value)}
-          >
-            <option value="auto">Voice: Auto (EN / TE)</option>
-            <option value="en">Voice: English</option>
-            <option value="te">Voice: Telugu (తెలుగు)</option>
-          </select>
+          <Link to="/voice" className="btn btn-teal btn-sm">
+            <Mic size={14} />
+            <span>{t("Open Voice Assistant", "వాయిస్ అసిస్టెంట్")}</span>
+          </Link>
 
           <button
             type="button"
-            className={`btn btn-sm ${autoSpeak ? "btn-teal" : "btn-secondary"}`}
-            onClick={() => {
-              if (isSpeaking) stopSpeaking();
-              setAutoSpeak((v) => !v);
-            }}
-            title="Toggle automatic voice playback"
+            className={`btn btn-sm ${requireConfirm ? "btn-primary" : "btn-secondary"}`}
+            onClick={() => setRequireConfirm((v) => !v)}
+            title="Ask for confirmation before saving actions"
           >
-            {autoSpeak ? <Volume2 size={15} /> : <VolumeX size={15} />}
-            <span>{autoSpeak ? "TTS On" : "TTS Off"}</span>
+            <ShieldCheck size={14} />
+            <span>{requireConfirm ? t("Confirm Before Save", "సేవ్ ముందు నిర్ధారణ") : t("Auto Save", "ఆటో సేవ్")}</span>
           </button>
 
-          {isSpeaking && (
-            <button type="button" className="btn btn-danger btn-sm" onClick={stopSpeaking}>
-              Stop Audio
-            </button>
-          )}
+          <Link to="/contacts" className="btn btn-secondary btn-sm">
+            <Mail size={14} />
+            <span>{t("Trusted Contacts", "నమ్మకమైన వ్యక్తులు")}</span>
+          </Link>
 
+          {lastLatencyMs !== null && <span className="badge badge-neutral">{lastLatencyMs} ms</span>}
           <span className={`badge ${aiConfigured ? "badge-success" : "badge-warning"}`}>
-            {aiConfigured ? "Gemini Connected" : "Gemini Key Missing"}
+            {aiConfigured ? "Gemini Fast Ready" : "Gemini Key Missing"}
           </span>
         </div>
-      </div>
-
-      {/* Voice capability & status bar */}
-      <div
-        style={{
-          display: "flex",
-          gap: "0.5rem",
-          flexWrap: "wrap",
-          paddingTop: "0.5rem",
-          fontSize: "0.78rem",
-          color: "var(--text-muted)",
-        }}
-      >
-        <span>STT: Whisper Small (CPU INT8)</span>
-        <span>·</span>
-        <span>
-          Browser TTS:{" "}
-          {!ttsSupported
-            ? "Unsupported (text fallback)"
-            : `EN ${hasEnglishVoice ? "ready" : "missing"} / TE ${hasTeluguVoice ? "ready" : "not installed (text fallback)"}`}
-        </span>
-        {lastTranscriptInfo?.success && (
-          <>
-            <span>·</span>
-            <span style={{ color: "var(--teal)", fontWeight: 600 }}>
-              Heard ({lastTranscriptInfo.detected_language}): &ldquo;{lastTranscriptInfo.text}&rdquo;
-            </span>
-          </>
-        )}
       </div>
 
       {!aiConfigured && (
@@ -250,27 +242,17 @@ export default function ChatPage() {
           <AlertTriangle size={18} style={{ flexShrink: 0 }} />
           <div>
             <strong>Gemini AI is not configured.</strong> Set <code>GEMINI_API_KEY</code> in{" "}
-            <code>backend/.env</code> to enable AI replies. Voice transcription (Whisper) and all
-            manual tools still work.
+            <code>backend/.env</code> to enable AI replies. All manual features continue to work.
           </div>
         </div>
       )}
 
-      {voiceNotice && (
-        <div className="alert alert-info" style={{ marginTop: "0.6rem", marginBottom: 0 }}>
-          {voiceNotice}
-        </div>
-      )}
-
-      {micError && (
-        <div className="alert alert-warning" style={{ marginTop: "0.6rem", marginBottom: 0 }}>
-          {micError}
-        </div>
-      )}
-
       {error && (
-        <div className="alert alert-error" style={{ marginTop: "0.6rem", marginBottom: 0 }}>
-          {error}
+        <div role="alert" className="alert alert-error" style={{ marginTop: "0.6rem", marginBottom: 0 }}>
+          <div style={{ flex: 1 }}>{error}</div>
+          <Link to="/contacts" className="btn btn-secondary btn-sm">
+            {t("Contact Trusted Person", "నమ్మకమైన వ్యక్తిని సంప్రదించండి")}
+          </Link>
         </div>
       )}
 
@@ -280,16 +262,19 @@ export default function ChatPage() {
         ) : messages.length === 0 ? (
           <div style={{ padding: "1.5rem 0.5rem" }}>
             <p style={{ color: "var(--text-secondary)", marginTop: 0 }}>
-              Type or speak in English or Telugu. Try one of these everyday requests:
+              {t(
+                "Ask a question or try one of these everyday requests:",
+                "ఇంగ్లీష్ లేదా తెలుగులో టైప్ చేయండి:"
+              )}
             </p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
               {QUICK_PROMPTS.map((q) => (
                 <button
                   key={q}
                   type="button"
-                  className="btn btn-secondary btn-sm"
+                  className={`btn btn-secondary ${elderlyMode ? "elderly-btn" : "btn-sm"}`}
                   onClick={() => sendMessage(q)}
-                  disabled={sending || transcribing}
+                  disabled={sending}
                 >
                   {q}
                 </button>
@@ -299,39 +284,20 @@ export default function ChatPage() {
         ) : (
           messages.map((msg) => (
             <div key={msg.id} className={`chat-bubble ${msg.role}`}>
-              <div>{msg.content}</div>
+              <div style={{ whiteSpace: "pre-wrap" }}>{msg.content}</div>
 
-              {msg.role === "assistant" && (
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    gap: "0.35rem",
-                    marginTop: "0.55rem",
-                  }}
-                >
-                  {msg.agents_used?.map((agent) => (
+              {msg.role === "assistant" && msg.agents_used?.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.5rem" }}>
+                  {msg.agents_used.map((agent) => (
                     <span key={agent} className="badge badge-primary">
                       {agent}
                     </span>
                   ))}
-                  {ttsSupported && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      style={{ padding: "0.15rem 0.45rem", fontSize: "0.75rem" }}
-                      onClick={() => speak(msg.content, detectTelugu(msg.content) ? "te" : "en")}
-                    >
-                      <Volume2 size={13} />
-                      <span>Speak</span>
-                    </button>
-                  )}
                 </div>
               )}
 
               {msg.role === "assistant" && msg.actions?.length > 0 && (
-                <div style={{ marginTop: "0.55rem", display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                <div style={{ marginTop: "0.5rem", display: "flex", flexDirection: "column", gap: "0.25rem" }}>
                   {msg.actions.map((act, idx) => (
                     <div
                       key={`${msg.id}-act-${idx}`}
@@ -352,9 +318,122 @@ export default function ChatPage() {
             </div>
           ))
         )}
-        {(sending || transcribing) && (
-          <div className="chat-bubble assistant" style={{ color: "var(--text-muted)" }}>
-            {transcribing ? "Transcribing voice with Whisper Small (CPU INT8)..." : "Coordinating agents..."}
+
+        {/* Progressive Streaming Response & Typing Indicator */}
+        {sending && (
+          <div className="chat-bubble assistant" aria-live="polite">
+            {streamingReply ? (
+              <div style={{ whiteSpace: "pre-wrap" }}>{streamingReply}</div>
+            ) : (
+              <span style={{ color: "var(--text-muted)" }}>
+                {t("SAATHI AI is typing...", "SAATHI AI సమాధానం రాస్తోంది...")}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Confirmation System Card */}
+        {pendingConfirmation && (
+          <div className="confirmation-card" role="region" aria-label="Action Confirmation">
+            <strong style={{ display: "block", marginBottom: "0.5rem" }}>
+              {t("Confirm Details Before Saving", "సేవ్ చేసే ముందు వివరాలను నిర్ధారించండి")}
+            </strong>
+            <div className="item-list" style={{ marginBottom: "0.75rem" }}>
+              {pendingConfirmation.actions.map((act, idx) => (
+                <div key={`conf-${idx}`} className="item-row" style={{ flexDirection: "column", alignItems: "stretch", gap: "0.45rem" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                    <span style={{ fontWeight: 600 }}>{act.confirmation_text}</span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setEditingActionIdx(editingActionIdx === idx ? null : idx)}
+                    >
+                      <Edit3 size={14} />
+                      <span>{editingActionIdx === idx ? t("Done Editing", "పూర్తయింది") : t("Correct", "సవరించండి")}</span>
+                    </button>
+                  </div>
+
+                  {editingActionIdx === idx && (
+                    <div className="grid-2" style={{ gap: "0.5rem", marginTop: "0.25rem" }}>
+                      {"title" in act.payload && (
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={act.payload.title || ""}
+                          onChange={(e) => updatePendingPayloadField(idx, "title", e.target.value)}
+                          placeholder="Title"
+                        />
+                      )}
+                      {"name" in act.payload && (
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={act.payload.name || ""}
+                          onChange={(e) => updatePendingPayloadField(idx, "name", e.target.value)}
+                          placeholder="Name"
+                        />
+                      )}
+                      {"remind_at" in act.payload && (
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={act.payload.remind_at || ""}
+                          onChange={(e) => updatePendingPayloadField(idx, "remind_at", e.target.value)}
+                          placeholder="YYYY-MM-DDTHH:MM:SS"
+                        />
+                      )}
+                      {"scheduled_time" in act.payload && (
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={act.payload.scheduled_time || ""}
+                          onChange={(e) => updatePendingPayloadField(idx, "scheduled_time", e.target.value)}
+                          placeholder="HH:MM"
+                        />
+                      )}
+                      {"contact_name" in act.payload && (
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={act.payload.contact_name || ""}
+                          onChange={(e) => updatePendingPayloadField(idx, "contact_name", e.target.value)}
+                          placeholder="Contact name"
+                        />
+                      )}
+                      {"description" in act.payload && (
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={act.payload.description || ""}
+                          onChange={(e) => updatePendingPayloadField(idx, "description", e.target.value)}
+                          placeholder="Details / Address"
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-teal"
+                onClick={handleConfirmPending}
+                disabled={sending}
+              >
+                <CheckCircle2 size={16} />
+                <span>{t("Confirm & Save", "నిర్ధారించి సేవ్ చేయండి")}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleCancelPending}
+                disabled={sending}
+              >
+                {t("Cancel", "రద్దు చేయండి")}
+              </button>
+            </div>
           </div>
         )}
         <div ref={bottomRef} />
@@ -370,50 +449,25 @@ export default function ChatPage() {
           flexWrap: "wrap",
         }}
       >
-        <button
-          type="button"
-          className={`btn ${isRecording ? "btn-danger" : "btn-secondary"}`}
-          onClick={handleMicToggle}
-          disabled={sending || transcribing}
-          title={isRecording ? "Stop recording and send" : "Record voice message (English or Telugu)"}
-        >
-          {isRecording ? <MicOff size={16} /> : <Mic size={16} />}
-          <span>{isRecording ? "Stop" : "Speak"}</span>
-        </button>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="audio/*,.webm,.wav,.mp3,.ogg,.m4a"
-          style={{ display: "none" }}
-          onChange={handleAudioUpload}
-        />
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={sending || transcribing || isRecording}
-          title="Upload an English or Telugu audio recording"
-        >
-          <Upload size={16} />
-        </button>
-
         <input
           type="text"
           className="form-control"
-          style={{ flex: "1 1 220px" }}
-          placeholder="Type or use Speak (English / తెలుగు)..."
+          style={{ flex: "1 1 260px" }}
+          placeholder={t(
+            "Ask a question or create a reminder (English / తెలుగు)...",
+            "ప్రశ్న అడగండి లేదా రిమైండర్ పెట్టండి..."
+          )}
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          disabled={sending || transcribing}
+          disabled={sending}
         />
         <button
           type="submit"
-          className="btn btn-primary"
-          disabled={sending || transcribing || !input.trim()}
+          className={`btn btn-primary ${elderlyMode ? "elderly-btn" : ""}`}
+          disabled={sending || !input.trim()}
         >
           <Send size={16} />
-          <span>Send</span>
+          <span>{sending ? t("Sending...", "పంపుతోంది...") : t("Send", "పంపండి")}</span>
         </button>
       </form>
     </div>

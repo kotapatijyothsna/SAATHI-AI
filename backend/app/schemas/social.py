@@ -1,4 +1,4 @@
-"""Social connection reminder Pydantic schemas."""
+"""Social connection reminders, meetings, events, and 1-day-before reminder schemas."""
 
 from datetime import date, datetime
 from typing import Literal, Optional
@@ -6,6 +6,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 OccasionType = Literal["birthday", "call", "occasion"]
+AttendanceStatus = Literal["pending", "attending", "not_attending"]
 
 
 class SocialReminderCreate(BaseModel):
@@ -38,5 +39,59 @@ class SocialReminderOut(BaseModel):
     notes: Optional[str] = None
     is_completed: bool
     created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class SocialEventCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    description: Optional[str] = Field(default=None, max_length=1000)
+    event_date: date
+    event_time: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+    location_or_link: Optional[str] = Field(default=None, max_length=500)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+    attendance_status: AttendanceStatus = "pending"
+    reminder_at_event_time: bool = True
+
+
+class SocialEventUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    description: Optional[str] = Field(default=None, max_length=1000)
+    event_date: Optional[date] = None
+    event_time: Optional[str] = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    location_or_link: Optional[str] = Field(default=None, max_length=500)
+    notes: Optional[str] = Field(default=None, max_length=1000)
+    attendance_status: Optional[AttendanceStatus] = None
+    reminder_at_event_time: Optional[bool] = None
+
+
+class AttendanceUpdateRequest(BaseModel):
+    attendance_status: AttendanceStatus
+
+
+class EventReminderOut(BaseModel):
+    id: int
+    reminder_type: str
+    scheduled_at: datetime
+    sent: bool
+    sent_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
+class SocialEventOut(BaseModel):
+    id: int
+    user_id: int
+    title: str
+    description: Optional[str] = None
+    event_date: date
+    event_time: str
+    location_or_link: Optional[str] = None
+    notes: Optional[str] = None
+    attendance_status: str
+    reminder_at_event_time: bool
+    event_reminders: list[EventReminderOut] = []
+    created_at: datetime
+    updated_at: datetime
 
     model_config = {"from_attributes": True}

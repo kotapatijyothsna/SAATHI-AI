@@ -1,0 +1,181 @@
+"""EmergencyService: GPS-aware SOS workflow with duplicate guard, cancellation, and acknowledgement."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from fastapi import HTTPException, status
+from sqlalchemy.orm import Session
+
+from backend.app.models.companion import EmergencyEvent
+from backend.app.models.user import User
+from backend.app.services import DeliveryStatusService, EmergencyEscalationService
+from backend.app.services.notification_service import create_notification
+
+
+def list_events(db: Session, user_id: int, limit: int = 20) -> list[EmergencyEvent]:
+    return (
+        db.query(EmergencyEvent)
+        .filter(EmergencyEvent.user_id == user_id)
+        .order_by(EmergencyEvent.triggered_at.desc(), EmergencyEvent.id.desc())
+        .limit(limit)
+        .all()
+    )
+
+
+def get_event(db: Session, user_id: int, event_id: int) -> Optional[EmergencyEvent]:
+    return (
+        db.query(EmergencyEvent)
+        .filter(EmergencyEvent.id == event_id, EmergencyEvent.user_id == user_id)
+        .first()
+    )
+
+
+def build_maps_url(latitude: Optional[float], longitude: Optional[float]) -> Optional[str]:
+    if latitude is None or longitude is None:
+        return None
+    return f"https://maps.google.com/?q={latitude:.6f},{longitude:.6f}"
+
+
+def trigger_sos(
+    db: Session,
+    user: User,
+    is_test_mode: Optional[bool] = None,
+    notes: Optional[str] = None,
+    latitude: Optional[float] = None,
+    longitude: Optional[float] = None,
+    location_accuracy_meters: Optional[float] = None,
+    selected_contact_ids: Optional[list[int]] = None,
+) -> EmergencyEvent:
+    """Trigger a consent-based SOS alert with GPS link and duplicate-click protection."""
+    effective_test_mode = (
+        bool(user.profile.sos_test_mode_default) if (is_test_mode is None and user.profile) else bool(is_test_mode)
+    )
+
+    # Duplicate SOS prevention: block accidental double-submit of uncancelled identical SOS within 15s
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=15)
+    recent_active = (
+        db.query(EmergencyEvent)
+        .filter(
+            EmergencyEvent.user_id == user.id,
+            EmergencyEvent.trigger_source == "sos_button",
+            EmergencyEvent.status.in_(["active", "test"]),
+            EmergencyEvent.is_test_mode.is_(effective_test_mode),
+            EmergencyEvent.triggered_at >= cutoff,
+        )
+        .order_by(EmergencyEvent.id.desc())
+        .first()
+    )
+    if recent_active is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"An SOS alert (#{recent_active.id}) was just sent seconds ago. "
+                "View delivery status below or cancel it before triggering another."
+            ),
+        )
+
+    maps_url = build_maps_url(latitude, longitude)
+
+    event = EmergencyEvent(
+        user_id=user.id,
+        trigger_source="sos_button",
+        status="test" if effective_test_mode else "active",
+        is_test_mode=effective_test_mode,
+        notes=notes.strip() if notes else None,
+        latitude=latitude,
+        longitude=longitude,
+        location_accuracy_meters=location_accuracy_meters,
+        maps_url=maps_url,
+        selected_contact_ids_json=json.dumps(selected_contact_ids) if selected_contact_ids else None,
+    )
+    db.add(event)
+    db.commit()
+    db.refresh(event)
+
+    title = (
+        f"SOS Test Alert — {user.full_name}"
+        if effective_test_mode
+        else f"SAATHI AI SOS Alert — {user.full_name}"
+    )
+    loc_line = f"Location: {maps_url}. " if maps_url else "Location unavailable. "
+    msg = (
+        f"{user.full_name} has requested assistance. {loc_line}"
+        + (f"Note: {event.notes}. " if event.notes else "")
+        + (
+            "(Simulated test mode — no external emergency services contacted.)"
+            if effective_test_mode
+            else "Selected consented trusted contacts notified. SAATHI AI does not call emergency services automatically."
+        )
+    )
+
+    EmergencyEscalationService.dispatch_to_consented_contacts(
+        db=db,
+        user_id=user.id,
+        title=title,
+        message=msg,
+        is_test_mode=effective_test_mode,
+        emergency_event=event,
+        selected_contact_ids=selected_contact_ids,
+        latitude=latitude,
+        longitude=longitude,
+        maps_url=maps_url,
+    )
+    db.refresh(event)
+    return event
+
+
+def update_event_location(
+    db: Session,
+    event: EmergencyEvent,
+    latitude: float,
+    longitude: float,
+    accuracy_meters: Optional[float] = None,
+) -> EmergencyEvent:
+    event.latitude = latitude
+    event.longitude = longitude
+    event.location_accuracy_meters = accuracy_meters
+    event.maps_url = build_maps_url(latitude, longitude)
+    db.commit()
+    db.refresh(event)
+    return event
+
+
+def cancel_sos(db: Session, user: User, event: EmergencyEvent) -> EmergencyEvent:
+    event.status = "cancelled"
+    event.cancelled_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(event)
+
+    create_notification(
+        db=db,
+        user_id=user.id,
+        title="Safety Alert Cancelled",
+        message=(
+            f"The safety help alert (#{event.id}) was cancelled by {user.full_name}. "
+            "No further notifications will be sent for this alert."
+        ),
+        notification_type="safety",
+        is_test=event.is_test_mode,
+    )
+    return event
+
+
+def acknowledge_event(
+    db: Session,
+    event: EmergencyEvent,
+    acknowledged_by_name: Optional[str] = None,
+) -> EmergencyEvent:
+    event.status = "acknowledged"
+    event.acknowledged_at = datetime.now(timezone.utc)
+    event.acknowledged_by_name = (acknowledged_by_name or "Trusted Contact").strip()
+    db.commit()
+
+    for delivery in event.deliveries:
+        if not delivery.acknowledged:
+            DeliveryStatusService.mark_acknowledged(db, delivery)
+
+    db.refresh(event)
+    return event

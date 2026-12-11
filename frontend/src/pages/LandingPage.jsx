@@ -116,8 +116,8 @@ export default function LandingPage() {
           <ShieldCheck size={18} style={{ flexShrink: 0, marginTop: "2px" }} />
           <div>
             <strong>Privacy-First Architecture:</strong> User accounts are isolated with Argon2 password
-            hashing and JWT authentication. Multilingual Voice, Safety Check-ins, Social Connections, and
-            Personal Memory arrive in Phase 2.
+            hashing and JWT authentication, featuring high-speed AI Chat, Voice Assistant, Medication Notes,
+            SOS Emergency & Nearby Facilities, and 1-Day-Before Meeting Reminders.
           </div>
         </div>
       </main>

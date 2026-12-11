@@ -12,6 +12,7 @@ from apscheduler.triggers.date import DateTrigger
 from backend.app.database import SessionLocal
 from backend.app.models.notification import Notification
 from backend.app.models.reminder import Reminder
+from backend.app.models.user import User
 
 logger = logging.getLogger("saathi.scheduler")
 
@@ -51,6 +52,12 @@ def _fire_reminder_job(reminder_id: int) -> None:
             is_test=False,
         )
         db.add(notif)
+
+        user = db.query(User).filter(User.id == reminder.user_id).first()
+        if user:
+            from backend.app.services import EmailService
+
+            EmailService.send_reminder_email(db, user, reminder)
 
         if reminder.is_recurring and reminder.recurrence_pattern:
             next_dt = _next_occurrence(_ensure_utc(reminder.remind_at), reminder.recurrence_pattern)
@@ -142,6 +149,7 @@ def start_scheduler() -> None:
         sync_all_reminders_from_db()
         try:
             from backend.app.models.companion import SafetyCheckin
+            from backend.app.services import CheckInScheduler, medication_service, social_service
             from backend.app.services.safety_service import schedule_safety_checkin
 
             db = SessionLocal()
@@ -155,8 +163,11 @@ def start_scheduler() -> None:
                     schedule_safety_checkin(chk)
             finally:
                 db.close()
+            CheckInScheduler.sync_routine_reminders()
+            medication_service.sync_medication_reminders_from_db()
+            social_service.sync_social_event_reminders_from_db()
         except Exception as exc:
-            logger.warning("Could not sync safety check-ins on startup: %s", exc)
+            logger.warning("Could not sync scheduled companions on startup: %s", exc)
 
 
 def shutdown_scheduler() -> None:

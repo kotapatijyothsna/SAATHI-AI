@@ -1,11 +1,10 @@
-"""Phase 2 tests: Voice (EN/TE), Safety check-ins & test mode, Social, and Consent-based Memory."""
+"""Phase 2 tests: Voice (EN/TE), Safety check-ins & test mode, and Social connections."""
 
 import struct
 import wave
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from agents.memory_agent import MemoryActionPayload, MemoryAgent, MemoryLLMResponse
 from agents.safety_agent import SafetyAgent
 from agents.social_connection_agent import (
     SocialActionPayload,
@@ -24,18 +23,6 @@ class FakePhase2Gemini:
         pass
 
     def generate_structured(self, system_prompt, user_prompt, response_schema, temperature=0.2):
-        if response_schema is MemoryLLMResponse:
-            return MemoryLLMResponse(
-                message="Saving preference.",
-                actions=[
-                    MemoryActionPayload(
-                        action_type="save_memory",
-                        category="language",
-                        key="preferred_language",
-                        value="te",
-                    )
-                ],
-            )
         if response_schema is SocialLLMResponse:
             return SocialLLMResponse(
                 message="Added call reminder.",
@@ -141,49 +128,6 @@ def test_social_reminders_crud_and_agent(client):
     assert out.success is True
     assert len(out.actions) == 1
     assert out.actions[0].action_type == "create_social_reminder"
-
-
-def test_memory_consent_crud_and_agent_guardrails(client):
-    headers = register_and_auth(client, "mem@example.com")
-
-    # Consent starts disabled -> creating memory returns 403
-    blocked = client.post(
-        "/api/memory",
-        headers=headers,
-        json={"category": "preference", "key": "wake_time", "value": "06:30"},
-    )
-    assert blocked.status_code == 403
-
-    # MemoryAgent also blocks saving when consent is disabled
-    mem_agent = MemoryAgent(client=FakePhase2Gemini())
-    agent_out = mem_agent.handle("Remember I prefer Telugu", {"memory_consent": False, "memories": []})
-    assert agent_out.actions == []
-    assert "consent is currently turned off" in agent_out.message.lower()
-
-    # Enable consent -> create, edit, delete memory
-    c_upd = client.patch("/api/memory/consent", headers=headers, json={"memory_consent": True})
-    assert c_upd.status_code == 200
-    assert c_upd.json()["memory_consent"] is True
-
-    created = client.post(
-        "/api/memory",
-        headers=headers,
-        json={"category": "language", "key": "preferred_language", "value": "te"},
-    )
-    assert created.status_code == 201
-    mid = created.json()["id"]
-
-    edited = client.put(
-        f"/api/memory/{mid}",
-        headers=headers,
-        json={"value": "te (Telugu & English)"},
-    )
-    assert edited.status_code == 200
-    assert "Telugu" in edited.json()["value"]
-
-    deleted = client.delete(f"/api/memory/{mid}", headers=headers)
-    assert deleted.status_code == 204
-    assert client.get("/api/memory", headers=headers).json()["memories"] == []
 
 
 def test_voice_validation_multilingual_and_fallback(client, monkeypatch, tmp_path):

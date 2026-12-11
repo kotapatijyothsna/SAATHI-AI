@@ -92,18 +92,27 @@ def update_profile(
         profile = UserProfile(user_id=current_user.id)
         db.add(profile)
 
-    if payload.preferred_language is not None:
-        profile.preferred_language = payload.preferred_language
-    if payload.timezone is not None:
-        profile.timezone = payload.timezone
-    if payload.living_situation is not None:
-        profile.living_situation = payload.living_situation
-    if payload.phone_number is not None:
-        profile.phone_number = payload.phone_number
-    if payload.bio is not None:
-        profile.bio = payload.bio
-    if payload.notifications_enabled is not None:
-        profile.notifications_enabled = payload.notifications_enabled
+    profile_fields = (
+        "preferred_language",
+        "timezone",
+        "living_situation",
+        "phone_number",
+        "bio",
+        "notifications_enabled",
+        "font_scale",
+        "high_contrast",
+        "captions_enabled",
+        "speech_rate",
+        "elderly_mode",
+        "low_literacy_mode",
+        "emergency_escalation_enabled",
+        "escalation_delay_minutes",
+        "sos_test_mode_default",
+    )
+    for field_name in profile_fields:
+        val = getattr(payload, field_name)
+        if val is not None:
+            setattr(profile, field_name, val)
 
     db.commit()
     db.refresh(current_user)

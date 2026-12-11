@@ -1,14 +1,17 @@
-"""Multilingual Voice Agent using faster-whisper (Whisper Small, CPU INT8)."""
+"""Dedicated Voice Agent for SAATHI AI (STT + fast direct AI voice response)."""
 
 from __future__ import annotations
 
 import logging
 import os
 import threading
+import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
+from agents.prompts.system_prompts import VOICE_ASSISTANT_PROMPT
 from agents.schemas.agent_schemas import SpecialistAgentOutput, VoiceTranscriptionResult
+from agents.tools.gemini_client import GeminiClientWrapper, gemini_client
 
 logger = logging.getLogger("saathi.agents.voice")
 
@@ -17,8 +20,12 @@ MAX_AUDIO_BYTES = 15 * 1024 * 1024  # 15 MB
 SUPPORTED_LANGUAGES = {"en", "te"}
 
 
+def _has_telugu_script(text: str) -> bool:
+    return any("\u0c00" <= ch <= "\u0c7f" for ch in (text or ""))
+
+
 class VoiceAgent:
-    """Speech-to-text agent powered by faster-whisper loaded once in memory (CPU INT8)."""
+    """Dedicated voice-processing agent using cached faster-whisper + shared Gemini client."""
 
     name = "voice"
 
@@ -32,10 +39,13 @@ class VoiceAgent:
         model_size: Optional[str] = None,
         device: Optional[str] = None,
         compute_type: Optional[str] = None,
+        llm_client: Optional[GeminiClientWrapper] = None,
     ):
         self.model_size = (model_size or os.getenv("WHISPER_MODEL", "small")).strip()
         self.device = (device or os.getenv("WHISPER_DEVICE", "cpu")).strip()
         self.compute_type = (compute_type or os.getenv("WHISPER_COMPUTE_TYPE", "int8")).strip()
+        # Reuse the application's shared Gemini client — never initialize a new LLM per request.
+        self.llm_client = llm_client or gemini_client
 
     @classmethod
     def get_model(cls, model_size: str = "small", device: str = "cpu", compute_type: str = "int8"):
@@ -89,7 +99,6 @@ class VoiceAgent:
     ) -> VoiceTranscriptionResult:
         """Transcribe an audio file in English or Telugu using CPU INT8 Whisper Small."""
         hint = (language_hint or "").strip().lower()
-        # Never force English for Telugu audio: only pass language if explicitly selected ('en' or 'te').
         whisper_lang = hint if hint in SUPPORTED_LANGUAGES else None
 
         acquired = self._transcribe_semaphore.acquire(timeout=30)
@@ -142,14 +151,102 @@ class VoiceAgent:
         finally:
             self._transcribe_semaphore.release()
 
+    def _build_voice_prompt(
+        self,
+        transcript: str,
+        target_lang: Literal["en", "te"],
+        history: list[dict[str, str]],
+        user_name: str,
+    ) -> str:
+        recent = history[-4:]
+        hist_text = "\n".join(
+            f"{m.get('role', 'user')}: {str(m.get('content', ''))[:240]}" for m in recent
+        )
+        return (
+            f"User: {user_name} | Response language: {target_lang}\n"
+            + (f"Recent voice turns:\n{hist_text}\n\n" if hist_text else "")
+            + f"User said: {transcript}"
+        )
+
+    def _resolve_target_lang(self, transcript: str, requested_language: str) -> Literal["en", "te"]:
+        req = (requested_language or "auto").strip().lower()
+        if req == "te" or _has_telugu_script(transcript):
+            return "te"
+        return "en"
+
+    async def generate_voice_reply_async(
+        self,
+        transcript: str,
+        language: str = "auto",
+        history: Optional[list[dict[str, str]]] = None,
+        user_name: str = "Friend",
+    ) -> dict[str, Any]:
+        """Fast single-call voice AI response without chat orchestrator overhead."""
+        t0 = time.perf_counter()
+        target_lang = self._resolve_target_lang(transcript, language)
+
+        if not self.llm_client.is_configured():
+            msg = (
+                "జెమిని AI కీ ఇంకా సెట్ చేయలేదు. దయచేసి backend/.env లో GEMINI_API_KEY జోడించండి."
+                if target_lang == "te"
+                else "Gemini AI is not configured. Please set GEMINI_API_KEY in backend/.env."
+            )
+            return {
+                "reply": msg,
+                "response_language": target_lang,
+                "ai_configured": False,
+                "latency_ms": round((time.perf_counter() - t0) * 1000),
+                "error": "GEMINI_API_KEY missing.",
+            }
+
+        prompt = self._build_voice_prompt(transcript, target_lang, history or [], user_name)
+        try:
+            if hasattr(self.llm_client, "generate_text_async"):
+                reply = await self.llm_client.generate_text_async(
+                    system_prompt=VOICE_ASSISTANT_PROMPT,
+                    user_prompt=prompt,
+                    temperature=0.35,
+                    max_output_tokens=300,
+                    timeout_sec=20.0,
+                )
+            else:
+                reply = self.llm_client.generate_text(
+                    system_prompt=VOICE_ASSISTANT_PROMPT,
+                    user_prompt=prompt,
+                    temperature=0.35,
+                )
+            latency_ms = round((time.perf_counter() - t0) * 1000)
+            logger.info("VoiceAgent reply generated in %d ms (lang=%s)", latency_ms, target_lang)
+            return {
+                "reply": reply,
+                "response_language": target_lang,
+                "ai_configured": True,
+                "latency_ms": latency_ms,
+                "error": None,
+            }
+        except Exception as exc:
+            latency_ms = round((time.perf_counter() - t0) * 1000)
+            logger.warning("VoiceAgent LLM call failed (%d ms): %s", latency_ms, exc)
+            fallback = (
+                f"వాయిస్ సమాధానం పొందడంలో సమస్య వచ్చింది: {exc}"
+                if target_lang == "te"
+                else f"Could not generate a voice reply right now: {exc}"
+            )
+            return {
+                "reply": fallback,
+                "response_language": target_lang,
+                "ai_configured": True,
+                "latency_ms": latency_ms,
+                "error": str(exc),
+            }
+
     def handle(self, instruction: str, context: dict[str, Any]) -> SpecialistAgentOutput:
         return SpecialistAgentOutput(
             agent="voice",
             success=True,
             message=(
-                "SAATHI AI supports English and Telugu speech-to-text via faster-whisper (Small, CPU INT8) "
-                "and browser Web Speech text-to-speech when compatible device voices are available. "
-                "You can use the microphone button in AI Companion Chat or type your message anytime."
+                "SAATHI AI has a dedicated Voice Assistant page supporting English and Telugu speech-to-text "
+                "and browser text-to-speech."
             ),
             actions=[],
         )

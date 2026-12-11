@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.models.routine import RoutineTask
 from backend.app.schemas.routine import RoutineCreate, RoutineUpdate
+from backend.app.services import CheckInScheduler
 
 
 def list_routine_tasks(
@@ -48,6 +49,8 @@ def create_routine_task(db: Session, user_id: int, data: RoutineCreate) -> Routi
     db.add(task)
     db.commit()
     db.refresh(task)
+    tz_name = task.user.profile.timezone if task.user and task.user.profile else "Asia/Kolkata"
+    CheckInScheduler.schedule_routine_task(task, tz_name=tz_name)
     return task
 
 
@@ -60,6 +63,9 @@ def update_routine_task(db: Session, task: RoutineTask, data: RoutineUpdate) -> 
         setattr(task, key, value)
     db.commit()
     db.refresh(task)
+    CheckInScheduler.cancel_routine_task_job(task.id)
+    tz_name = task.user.profile.timezone if task.user and task.user.profile else "Asia/Kolkata"
+    CheckInScheduler.schedule_routine_task(task, tz_name=tz_name)
     return task
 
 
@@ -73,5 +79,7 @@ def toggle_complete_routine(db: Session, task: RoutineTask, completed: Optional[
 
 
 def delete_routine_task(db: Session, task: RoutineTask) -> None:
+    task_id = task.id
     db.delete(task)
     db.commit()
+    CheckInScheduler.cancel_routine_task_job(task_id)

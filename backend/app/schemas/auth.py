@@ -1,9 +1,11 @@
 """Authentication and User Profile Pydantic schemas."""
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, EmailStr, Field
+
+FontScale = Literal["normal", "large", "xlarge"]
 
 
 class UserRegisterRequest(BaseModel):
@@ -26,8 +28,16 @@ class UserProfileOut(BaseModel):
     living_situation: Optional[str] = None
     phone_number: Optional[str] = None
     bio: Optional[str] = None
-    memory_consent: bool
     notifications_enabled: bool
+    font_scale: str = "normal"
+    high_contrast: bool = False
+    captions_enabled: bool = True
+    speech_rate: float = 1.0
+    elderly_mode: bool = False
+    low_literacy_mode: bool = False
+    emergency_escalation_enabled: bool = False
+    escalation_delay_minutes: int = 15
+    sos_test_mode_default: bool = True
 
     model_config = {"from_attributes": True}
 
@@ -39,8 +49,16 @@ class UserProfileUpdate(BaseModel):
     living_situation: Optional[str] = Field(default=None, max_length=100)
     phone_number: Optional[str] = Field(default=None, max_length=30)
     bio: Optional[str] = Field(default=None, max_length=500)
-    memory_consent: Optional[bool] = None
     notifications_enabled: Optional[bool] = None
+    font_scale: Optional[FontScale] = None
+    high_contrast: Optional[bool] = None
+    captions_enabled: Optional[bool] = None
+    speech_rate: Optional[float] = Field(default=None, ge=0.6, le=1.6)
+    elderly_mode: Optional[bool] = None
+    low_literacy_mode: Optional[bool] = None
+    emergency_escalation_enabled: Optional[bool] = None
+    escalation_delay_minutes: Optional[int] = Field(default=None, ge=1, le=240)
+    sos_test_mode_default: Optional[bool] = None
 
 
 class UserOut(BaseModel):

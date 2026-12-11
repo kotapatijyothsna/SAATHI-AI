@@ -4,33 +4,40 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
+import time
 from datetime import date, datetime, timezone
-from typing import Any, Optional
+from typing import Any, AsyncIterator, Optional
 from zoneinfo import ZoneInfo
 
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from agents.main_agent import MainAgent
-from agents.schemas.agent_schemas import AgentAction, ExecutedActionResult
+from agents.main_agent import MainAgent, needs_specialist_routing
+from agents.schemas.agent_schemas import AgentAction, ExecutedActionResult, MainAgentResponse
 from agents.tools.gemini_client import gemini_client
 from backend.app.config import get_settings
 from backend.app.models.chat import ChatMessage
 from backend.app.models.user import User
-from backend.app.schemas.chat import ChatActionOut, ChatMessageOut, ChatResponseOut
+from backend.app.schemas.chat import (
+    ChatActionOut,
+    ChatConfirmRequest,
+    ChatMessageOut,
+    ChatResponseOut,
+    ProposedActionItem,
+)
 from backend.app.schemas.household import (
     HouseholdTaskCreate,
     HouseholdTaskUpdate,
     ShoppingItemCreate,
     ShoppingItemUpdate,
 )
-from backend.app.schemas.memory import MemoryCreate
 from backend.app.schemas.reminder import ReminderCreate
 from backend.app.schemas.routine import RoutineCreate
 from backend.app.schemas.safety import SafetyCheckinCreate, TrustedContactCreate
 from backend.app.schemas.social import SocialReminderCreate
 from backend.app.services import (
     household_service,
-    memory_service,
     reminder_service,
     routine_service,
     safety_service,
@@ -38,6 +45,9 @@ from backend.app.services import (
 )
 
 logger = logging.getLogger("saathi.chat_service")
+
+_INFLIGHT_LOCK = threading.Lock()
+_INFLIGHT_REQUESTS: set[tuple[int, str]] = set()
 
 
 def _get_zone(tz_name: str) -> ZoneInfo:
@@ -62,31 +72,21 @@ def _sync_gemini_settings() -> None:
     )
 
 
-def _build_user_context(db: Session, user: User) -> dict[str, Any]:
+def _build_user_context(db: Session, user: User, lightweight: bool = False) -> dict[str, Any]:
     settings = get_settings()
     tz_name = user.profile.timezone if user.profile and user.profile.timezone else settings.TIMEZONE
     local_now = datetime.now(_get_zone(tz_name))
-
-    reminders = reminder_service.list_reminders(db, user.id)
-    routines = routine_service.list_routine_tasks(db, user.id)
-    household_tasks = household_service.list_household_tasks(db, user.id)
-    shopping_items = household_service.list_shopping_items(db, user.id)
-    checkins = safety_service.list_checkins(db, user.id)
-    contacts = safety_service.list_trusted_contacts(db, user.id)
-    social_reminders = social_service.list_social_reminders(db, user.id)
-    consent_enabled = memory_service.is_memory_consent_enabled(user)
-    memories = memory_service.list_memories(db, user.id) if consent_enabled else []
 
     recent_chat = (
         db.query(ChatMessage)
         .filter(ChatMessage.user_id == user.id)
         .order_by(ChatMessage.id.desc())
-        .limit(10)
+        .limit(4)
         .all()
     )
     recent_chat.reverse()
 
-    return {
+    base_context: dict[str, Any] = {
         "user": {
             "id": user.id,
             "full_name": user.full_name,
@@ -96,97 +96,103 @@ def _build_user_context(db: Session, user: User) -> dict[str, Any]:
         "timezone": tz_name,
         "current_datetime": local_now.isoformat(timespec="seconds"),
         "current_date": local_now.date().isoformat(),
-        "memory_consent": consent_enabled,
-        "memories": [
-            {
-                "id": m.id,
-                "category": m.category,
-                "key": m.key,
-                "value": m.value,
-                "user_approved": m.user_approved,
-            }
-            for m in memories[:30]
-        ],
-        "reminders": [
-            {
-                "id": r.id,
-                "title": r.title,
-                "category": r.category,
-                "remind_at": r.remind_at.isoformat(),
-                "is_completed": r.is_completed,
-                "is_recurring": r.is_recurring,
-            }
-            for r in reminders[:25]
-        ],
-        "routine_tasks": [
-            {
-                "id": t.id,
-                "title": t.title,
-                "routine_type": t.routine_type,
-                "scheduled_time": t.scheduled_time,
-                "is_completed": t.is_completed,
-            }
-            for t in routines[:30]
-        ],
-        "household_tasks": [
-            {
-                "id": h.id,
-                "title": h.title,
-                "category": h.category,
-                "due_date": h.due_date.isoformat() if h.due_date else None,
-                "is_completed": h.is_completed,
-            }
-            for h in household_tasks[:25]
-        ],
-        "shopping_items": [
-            {
-                "id": s.id,
-                "name": s.name,
-                "quantity": s.quantity,
-                "is_purchased": s.is_purchased,
-            }
-            for s in shopping_items[:30]
-        ],
-        "safety_checkins": [
-            {
-                "id": c.id,
-                "label": c.label,
-                "status": c.status,
-                "scheduled_at": c.scheduled_at.isoformat(),
-                "is_test_mode": c.is_test_mode,
-            }
-            for c in checkins[:15]
-        ],
-        "trusted_contacts": [
-            {
-                "id": tc.id,
-                "name": tc.name,
-                "relationship_label": tc.relationship_label,
-                "notify_consent": tc.notify_consent,
-            }
-            for tc in contacts[:15]
-        ],
-        "social_reminders": [
-            {
-                "id": sr.id,
-                "contact_name": sr.contact_name,
-                "occasion_type": sr.occasion_type,
-                "title": sr.title,
-                "event_date": sr.event_date.isoformat(),
-                "is_completed": sr.is_completed,
-            }
-            for sr in social_reminders[:20]
-        ],
-        "summary": {
-            "upcoming_reminders": sum(1 for r in reminders if not r.is_completed),
-            "pending_routines": sum(1 for t in routines if not t.is_completed),
-            "pending_household_tasks": sum(1 for h in household_tasks if not h.is_completed),
-            "shopping_items_remaining": sum(1 for s in shopping_items if not s.is_purchased),
-            "pending_safety_checkins": sum(1 for c in checkins if c.status in ("pending", "test")),
-            "upcoming_social_reminders": sum(1 for sr in social_reminders if not sr.is_completed),
-        },
         "chat_history": [{"role": m.role, "content": m.content} for m in recent_chat],
     }
+    if lightweight:
+        base_context["summary"] = {}
+        return base_context
+
+    reminders = reminder_service.list_reminders(db, user.id)
+    routines = routine_service.list_routine_tasks(db, user.id)
+    household_tasks = household_service.list_household_tasks(db, user.id)
+    shopping_items = household_service.list_shopping_items(db, user.id)
+    checkins = safety_service.list_checkins(db, user.id)
+    contacts = safety_service.list_trusted_contacts(db, user.id)
+    social_reminders = social_service.list_social_reminders(db, user.id)
+
+    base_context.update(
+        {
+            "reminders": [
+                {
+                    "id": r.id,
+                    "title": r.title,
+                    "category": r.category,
+                    "remind_at": r.remind_at.isoformat(),
+                    "is_completed": r.is_completed,
+                    "is_recurring": r.is_recurring,
+                }
+                for r in reminders[:15]
+            ],
+            "routine_tasks": [
+                {
+                    "id": t.id,
+                    "title": t.title,
+                    "routine_type": t.routine_type,
+                    "scheduled_time": t.scheduled_time,
+                    "is_completed": t.is_completed,
+                }
+                for t in routines[:20]
+            ],
+            "household_tasks": [
+                {
+                    "id": h.id,
+                    "title": h.title,
+                    "category": h.category,
+                    "due_date": h.due_date.isoformat() if h.due_date else None,
+                    "is_completed": h.is_completed,
+                }
+                for h in household_tasks[:15]
+            ],
+            "shopping_items": [
+                {
+                    "id": s.id,
+                    "name": s.name,
+                    "quantity": s.quantity,
+                    "is_purchased": s.is_purchased,
+                }
+                for s in shopping_items[:20]
+            ],
+            "safety_checkins": [
+                {
+                    "id": c.id,
+                    "label": c.label,
+                    "status": c.status,
+                    "scheduled_at": c.scheduled_at.isoformat(),
+                    "is_test_mode": c.is_test_mode,
+                }
+                for c in checkins[:10]
+            ],
+            "trusted_contacts": [
+                {
+                    "id": tc.id,
+                    "name": tc.name,
+                    "relationship_label": tc.relationship_label,
+                    "notify_consent": tc.notify_consent,
+                }
+                for tc in contacts[:10]
+            ],
+            "social_reminders": [
+                {
+                    "id": sr.id,
+                    "contact_name": sr.contact_name,
+                    "occasion_type": sr.occasion_type,
+                    "title": sr.title,
+                    "event_date": sr.event_date.isoformat(),
+                    "is_completed": sr.is_completed,
+                }
+                for sr in social_reminders[:15]
+            ],
+            "summary": {
+                "upcoming_reminders": sum(1 for r in reminders if not r.is_completed),
+                "pending_routines": sum(1 for t in routines if not t.is_completed),
+                "pending_household_tasks": sum(1 for h in household_tasks if not h.is_completed),
+                "shopping_items_remaining": sum(1 for s in shopping_items if not s.is_purchased),
+                "pending_safety_checkins": sum(1 for c in checkins if c.status in ("pending", "test")),
+                "upcoming_social_reminders": sum(1 for sr in social_reminders if not sr.is_completed),
+            },
+        }
+    )
+    return base_context
 
 
 def _execute_action(db: Session, user: User, action: AgentAction, tz_name: str) -> ExecutedActionResult:
@@ -551,63 +557,6 @@ def _execute_action(db: Session, user: User, action: AgentAction, tz_name: str) 
                 data={"count": len(rows)},
             )
 
-        if action.action_type == "save_memory":
-            created = memory_service.create_memory(
-                db,
-                user,
-                MemoryCreate(
-                    category=str(p.get("category") or "preference"),
-                    key=str(p["key"]),
-                    value=str(p["value"]),
-                    user_approved=True,
-                ),
-            )
-            return ExecutedActionResult(
-                action_type=action.action_type,
-                agent=action.agent,
-                success=True,
-                message=f"Saved preference '{created.key}'",
-                record_id=created.id,
-            )
-
-        if action.action_type == "delete_memory":
-            target = None
-            if p.get("memory_id"):
-                target = memory_service.get_memory(db, user.id, int(p["memory_id"]))
-            if target is None and p.get("key_match"):
-                needle = str(p["key_match"]).lower()
-                for mem in memory_service.list_memories(db, user.id):
-                    if needle in mem.key.lower() or needle in mem.value.lower():
-                        target = mem
-                        break
-            if target is None:
-                return ExecutedActionResult(
-                    action_type=action.action_type,
-                    agent=action.agent,
-                    success=False,
-                    message="Could not find that memory to delete.",
-                )
-            key = target.key
-            mem_id = target.id
-            memory_service.delete_memory(db, target)
-            return ExecutedActionResult(
-                action_type=action.action_type,
-                agent=action.agent,
-                success=True,
-                message=f"Deleted memory '{key}'",
-                record_id=mem_id,
-            )
-
-        if action.action_type == "list_memories":
-            rows = memory_service.list_memories(db, user.id)
-            return ExecutedActionResult(
-                action_type=action.action_type,
-                agent=action.agent,
-                success=True,
-                message=f"Retrieved {len(rows)} saved memory item(s)",
-                data={"count": len(rows)},
-            )
-
         return ExecutedActionResult(
             action_type=action.action_type,
             agent=action.agent,
@@ -649,43 +598,159 @@ def get_chat_history(db: Session, user_id: int, limit: int = 50) -> list[ChatMes
     return [_to_chat_out(r) for r in rows]
 
 
-def process_chat_message(
+WRITE_ACTION_TYPES = {
+    "create_reminder",
+    "create_routine_task",
+    "add_shopping_item",
+    "remove_shopping_item",
+    "create_household_task",
+    "create_safety_checkin",
+    "add_trusted_contact",
+    "create_social_reminder",
+}
+
+
+def _describe_action_for_confirmation(action: AgentAction, lang: str = "en") -> str:
+    """Repeat exact dates, times, addresses/notes, and contact names clearly before saving."""
+    p = action.payload
+    if action.action_type == "create_reminder":
+        details = [f"Reminder: '{p.get('title')}'", f"Time: {p.get('remind_at')}"]
+        if p.get("category"):
+            details.append(f"Category: {p.get('category')}")
+        if p.get("description"):
+            details.append(f"Details/Address: {p.get('description')}")
+        return " | ".join(details)
+    if action.action_type == "create_routine_task":
+        return f"Routine ({p.get('routine_type', 'daily')}): '{p.get('title')}' at {p.get('scheduled_time') or 'flexible time'}"
+    if action.action_type == "add_shopping_item":
+        return f"Shopping Item: '{p.get('name')}' (Qty: {p.get('quantity') or '1'})"
+    if action.action_type == "create_household_task":
+        due = f", Due date: {p.get('due_date')}" if p.get("due_date") else ""
+        notes = f", Details: {p.get('notes')}" if p.get("notes") else ""
+        return f"Household {p.get('category', 'chore')}: '{p.get('title')}'{due}{notes}"
+    if action.action_type == "create_safety_checkin":
+        mode = " [TEST MODE]" if p.get("is_test_mode") else ""
+        return f"Safety Check-in{mode}: '{p.get('label')}' at {p.get('scheduled_at')} (Grace: {p.get('grace_period_minutes', 30)} min)"
+    if action.action_type == "add_trusted_contact":
+        return (
+            f"Trusted Contact: '{p.get('name')}'"
+            + (f" ({p.get('relationship_label')})" if p.get("relationship_label") else "")
+            + (f", Phone: {p.get('phone')}" if p.get("phone") else "")
+            + (f", Email: {p.get('email')}" if p.get("email") else "")
+        )
+    if action.action_type == "create_social_reminder":
+        return f"Social Reminder: '{p.get('title')}' for contact '{p.get('contact_name')}' on Date: {p.get('event_date')}"
+    return action.summary or action.action_type
+
+
+def _acquire_inflight_guard(user_id: int, clean_text: str) -> tuple[int, str]:
+    key = (user_id, clean_text.lower())
+    with _INFLIGHT_LOCK:
+        if key in _INFLIGHT_REQUESTS:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This message is already being processed. Please wait a moment.",
+            )
+        _INFLIGHT_REQUESTS.add(key)
+    return key
+
+
+def _release_inflight_guard(key: tuple[int, str]) -> None:
+    with _INFLIGHT_LOCK:
+        _INFLIGHT_REQUESTS.discard(key)
+
+
+def _finalize_and_save_chat(
     db: Session,
     user: User,
+    user_msg: ChatMessage,
     message_text: str,
-    agent_instance: Optional[MainAgent] = None,
+    context: dict[str, Any],
+    main_agent: MainAgent,
+    plan: Any,
+    orchestrator_result: Any,
+    early_response: Any,
+    require_confirmation: bool,
+    started_at: float,
 ) -> ChatResponseOut:
-    _sync_gemini_settings()
-    main_agent = agent_instance or MainAgent()
-    context = _build_user_context(db, user)
-
-    user_msg = ChatMessage(
-        user_id=user.id,
-        role="user",
-        content=message_text.strip(),
-    )
-    db.add(user_msg)
-    db.commit()
-    db.refresh(user_msg)
-
-    plan, orchestrator_result, early_response = main_agent.plan_and_delegate(message_text.strip(), context)
-
     if early_response is not None:
         final_response = early_response
+        proposed_items: list[ProposedActionItem] = []
+        pending_confirmation = False
+        confirmation_prompt = None
     else:
         assert orchestrator_result is not None
+        resp_lang = plan.response_language if plan else "en"
+        write_actions = [a for a in orchestrator_result.proposed_actions if a.action_type in WRITE_ACTION_TYPES]
+
+        if require_confirmation and write_actions:
+            proposed_items = [
+                ProposedActionItem(
+                    action_type=a.action_type,
+                    agent=a.agent,
+                    payload=a.payload,
+                    summary=a.summary,
+                    confirmation_text=_describe_action_for_confirmation(a, resp_lang),
+                )
+                for a in orchestrator_result.proposed_actions
+            ]
+            lines = [f"• {item.confirmation_text}" for item in proposed_items]
+            if resp_lang == "te":
+                confirmation_prompt = (
+                    "సేవ్ చేయడానికి ముందు దయచేసి ఈ వివరాలను నిర్ధారించండి:\n"
+                    + "\n".join(lines)
+                    + "\n\nనిర్ధారించడానికి 'Confirm & Save' నొక్కండి, మార్చడానికి 'Edit' నొక్కండి, లేదా రద్దు చేయడానికి 'Cancel' నొక్కండి."
+                )
+            else:
+                confirmation_prompt = (
+                    "Please confirm these details before I save them:\n"
+                    + "\n".join(lines)
+                    + "\n\nChoose Confirm & Save, Correct details, or Cancel."
+                )
+
+            agents_used_list = ["main", *orchestrator_result.agents_invoked]
+            assistant_msg = ChatMessage(
+                user_id=user.id,
+                role="assistant",
+                content=confirmation_prompt,
+                agents_used=json.dumps(agents_used_list),
+                actions_json=json.dumps([]),
+            )
+            db.add(assistant_msg)
+            db.commit()
+            db.refresh(assistant_msg)
+
+            latency_ms = round((time.perf_counter() - started_at) * 1000)
+            logger.info("Chat confirmation proposed in %d ms (user_id=%s)", latency_ms, user.id)
+            return ChatResponseOut(
+                user_message=_to_chat_out(user_msg),
+                assistant_message=_to_chat_out(assistant_msg),
+                response_language=resp_lang,
+                ai_configured=True,
+                needs_clarification=False,
+                pending_confirmation=True,
+                confirmation_prompt=confirmation_prompt,
+                proposed_actions=proposed_items,
+                agents_used=agents_used_list,
+                executed_actions=[],
+                latency_ms=latency_ms,
+                error=None,
+            )
+
         tz_name = context["timezone"]
         executed = [
             _execute_action(db, user, action, tz_name)
             for action in orchestrator_result.proposed_actions
         ]
-        resp_lang = plan.response_language if plan else "en"
         final_response = main_agent.finalize_response(
             message_text.strip(),
             orchestrator_result,
             executed,
             response_language=resp_lang,
         )
+        proposed_items = []
+        pending_confirmation = False
+        confirmation_prompt = None
 
     executed_dicts = [a.model_dump() for a in final_response.executed_actions]
     assistant_msg = ChatMessage(
@@ -699,13 +764,228 @@ def process_chat_message(
     db.commit()
     db.refresh(assistant_msg)
 
+    latency_ms = round((time.perf_counter() - started_at) * 1000)
+    logger.info(
+        "Chat response completed in %d ms (user_id=%s agents=%s)",
+        latency_ms,
+        user.id,
+        list(final_response.agents_used),
+    )
     return ChatResponseOut(
         user_message=_to_chat_out(user_msg),
         assistant_message=_to_chat_out(assistant_msg),
         response_language=final_response.response_language,
         ai_configured=final_response.ai_configured,
         needs_clarification=final_response.needs_clarification,
+        pending_confirmation=pending_confirmation,
+        confirmation_prompt=confirmation_prompt,
+        proposed_actions=proposed_items,
         agents_used=list(final_response.agents_used),
         executed_actions=[ChatActionOut(**a) for a in executed_dicts],
+        latency_ms=latency_ms,
         error=final_response.error,
+    )
+
+
+def process_chat_message(
+    db: Session,
+    user: User,
+    message_text: str,
+    agent_instance: Optional[MainAgent] = None,
+    require_confirmation: bool = False,
+) -> ChatResponseOut:
+    t0 = time.perf_counter()
+    clean_text = message_text.strip()
+    guard_key = _acquire_inflight_guard(user.id, clean_text)
+    try:
+        _sync_gemini_settings()
+        main_agent = agent_instance or MainAgent()
+        lightweight = agent_instance is None and not needs_specialist_routing(clean_text)
+        context = _build_user_context(db, user, lightweight=lightweight)
+
+        user_msg = ChatMessage(user_id=user.id, role="user", content=clean_text)
+        db.add(user_msg)
+        db.commit()
+        db.refresh(user_msg)
+
+        plan, orchestrator_result, early_response = main_agent.plan_and_delegate(clean_text, context)
+        return _finalize_and_save_chat(
+            db, user, user_msg, clean_text, context, main_agent,
+            plan, orchestrator_result, early_response, require_confirmation, t0,
+        )
+    finally:
+        _release_inflight_guard(guard_key)
+
+
+async def process_chat_message_async(
+    db: Session,
+    user: User,
+    message_text: str,
+    agent_instance: Optional[MainAgent] = None,
+    require_confirmation: bool = False,
+) -> ChatResponseOut:
+    t0 = time.perf_counter()
+    clean_text = message_text.strip()
+    guard_key = _acquire_inflight_guard(user.id, clean_text)
+    try:
+        _sync_gemini_settings()
+        main_agent = agent_instance or MainAgent()
+        lightweight = agent_instance is None and not needs_specialist_routing(clean_text)
+        context = _build_user_context(db, user, lightweight=lightweight)
+
+        user_msg = ChatMessage(user_id=user.id, role="user", content=clean_text)
+        db.add(user_msg)
+        db.commit()
+        db.refresh(user_msg)
+
+        plan, orchestrator_result, early_response = await main_agent.plan_and_delegate_async(clean_text, context)
+        return _finalize_and_save_chat(
+            db, user, user_msg, clean_text, context, main_agent,
+            plan, orchestrator_result, early_response, require_confirmation, t0,
+        )
+    finally:
+        _release_inflight_guard(guard_key)
+
+
+async def stream_chat_message_events(
+    db: Session,
+    user: User,
+    message_text: str,
+    require_confirmation: bool = False,
+) -> AsyncIterator[str]:
+    """Yield SSE JSON payloads with progressive tokens for direct chats or orchestrated actions."""
+    t0 = time.perf_counter()
+    clean_text = message_text.strip()
+    guard_key = _acquire_inflight_guard(user.id, clean_text)
+
+    try:
+        _sync_gemini_settings()
+        main_agent = MainAgent()
+        is_action_query = needs_specialist_routing(clean_text)
+        context = _build_user_context(db, user, lightweight=not is_action_query)
+
+        user_msg = ChatMessage(user_id=user.id, role="user", content=clean_text)
+        db.add(user_msg)
+        db.commit()
+        db.refresh(user_msg)
+
+        yield f"data: {json.dumps({'type': 'start', 'user_message': _to_chat_out(user_msg).model_dump(mode='json')})}\n\n"
+
+        if not main_agent.is_ai_configured():
+            early = main_agent._unconfigured_response()
+            resp = _finalize_and_save_chat(
+                db, user, user_msg, clean_text, context, main_agent, None, None, early, require_confirmation, t0
+            )
+            yield f"data: {json.dumps({'type': 'done', 'response': resp.model_dump(mode='json')})}\n\n"
+            return
+
+        # Fast streaming path for general questions/conversations
+        if not is_action_query:
+            lang = main_agent._preferred_lang(clean_text, context)
+            chunks: list[str] = []
+            try:
+                async for piece in main_agent.stream_direct_reply(clean_text, context):
+                    chunks.append(piece)
+                    yield f"data: {json.dumps({'type': 'token', 'text': piece})}\n\n"
+                full_reply = "".join(chunks).strip() or "I am here to help."
+                early = MainAgentResponse(
+                    reply=full_reply,
+                    response_language=lang,
+                    ai_configured=True,
+                    agents_used=["main"],
+                )
+            except Exception as exc:
+                logger.warning("Streaming direct chat failed: %s", exc)
+                early = MainAgentResponse(
+                    reply=f"I encountered a delay reaching the AI service: {exc}",
+                    response_language=lang,
+                    ai_configured=True,
+                    agents_used=["main"],
+                    error=str(exc),
+                )
+
+            resp = _finalize_and_save_chat(
+                db, user, user_msg, clean_text, context, main_agent, None, None, early, require_confirmation, t0
+            )
+            yield f"data: {json.dumps({'type': 'done', 'response': resp.model_dump(mode='json')})}\n\n"
+            return
+
+        # Action / multi-agent path
+        plan, orchestrator_result, early_response = await main_agent.plan_and_delegate_async(clean_text, context)
+        resp = _finalize_and_save_chat(
+            db, user, user_msg, clean_text, context, main_agent,
+            plan, orchestrator_result, early_response, require_confirmation, t0,
+        )
+        yield f"data: {json.dumps({'type': 'done', 'response': resp.model_dump(mode='json')})}\n\n"
+    finally:
+        _release_inflight_guard(guard_key)
+
+
+def confirm_chat_actions(
+    db: Session,
+    user: User,
+    payload: ChatConfirmRequest,
+) -> ChatResponseOut:
+    """Execute user-confirmed (and optionally user-corrected) proposed actions."""
+    settings = get_settings()
+    tz_name = user.profile.timezone if user.profile and user.profile.timezone else settings.TIMEZONE
+
+    user_msg = ChatMessage(
+        user_id=user.id,
+        role="user",
+        content=f"Confirmed: {payload.original_message}",
+    )
+    db.add(user_msg)
+    db.commit()
+    db.refresh(user_msg)
+
+    executed: list[ExecutedActionResult] = []
+    agents_used: list[str] = ["main"]
+    for item in payload.actions:
+        action = AgentAction(
+            action_type=item.action_type,  # type: ignore[arg-type]
+            agent=item.agent,  # type: ignore[arg-type]
+            payload=item.payload,
+            summary=item.summary,
+        )
+        if item.agent not in agents_used:
+            agents_used.append(item.agent)
+        executed.append(_execute_action(db, user, action, tz_name))
+
+    succeeded = [a for a in executed if a.success]
+    failed = [a for a in executed if not a.success]
+    if payload.response_language == "te":
+        parts = []
+        if succeeded:
+            parts.append("సేవ్ చేయబడింది: " + "; ".join(a.message for a in succeeded))
+        if failed:
+            parts.append("సేవ్ చేయలేకపోయాము: " + "; ".join(a.message for a in failed))
+        reply = "\n".join(parts) or "చర్య పూర్తి చేయబడింది."
+    else:
+        parts = []
+        if succeeded:
+            parts.append("Confirmed & Saved: " + "; ".join(a.message for a in succeeded))
+        if failed:
+            parts.append("Could not save: " + "; ".join(a.message for a in failed))
+        reply = "\n".join(parts) or "Confirmed."
+
+    executed_dicts = [a.model_dump() for a in executed]
+    assistant_msg = ChatMessage(
+        user_id=user.id,
+        role="assistant",
+        content=reply,
+        agents_used=json.dumps(agents_used),
+        actions_json=json.dumps(executed_dicts),
+    )
+    db.add(assistant_msg)
+    db.commit()
+    db.refresh(assistant_msg)
+
+    return ChatResponseOut(
+        user_message=_to_chat_out(user_msg),
+        assistant_message=_to_chat_out(assistant_msg),
+        response_language=payload.response_language,
+        ai_configured=settings.is_gemini_configured(),
+        agents_used=agents_used,
+        executed_actions=[ChatActionOut(**a) for a in executed_dicts],
     )

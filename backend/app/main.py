@@ -28,7 +28,7 @@ from backend.app.routers import (
     chat,
     dashboard,
     household,
-    memory,
+    medications,
     notifications,
     reminders,
     routines,
@@ -99,11 +99,11 @@ app.include_router(auth.router)
 app.include_router(dashboard.router)
 app.include_router(chat.router)
 app.include_router(reminders.router)
+app.include_router(medications.router)
 app.include_router(routines.router)
 app.include_router(household.router)
 app.include_router(safety.router)
 app.include_router(social.router)
-app.include_router(memory.router)
 app.include_router(voice.router)
 app.include_router(notifications.router)
 
@@ -123,7 +123,10 @@ def health_check(db: Session = Depends(get_db)):
         "environment": settings.ENVIRONMENT,
         "phase": "phase_3",
         "ai_configured": settings.is_gemini_configured(),
-        "resend_configured": settings.is_resend_configured(),
+        "email_configured": settings.is_email_configured(),
+        "email_provider": "resend",
+        "whatsapp_configured": settings.is_whatsapp_configured(),
+        "sender_email": settings.sender_address() or None,
         "whisper": {
             "enabled": settings.ENABLE_LOCAL_WHISPER,
             "model": settings.WHISPER_MODEL,

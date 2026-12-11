@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAccessibility } from "../context/AccessibilityContext";
 
 export function useSpeech() {
+  const { speech_rate: savedRate, captions_enabled: captionsEnabled, setCaptionText } = useAccessibility();
+
   const ttsSupported =
     typeof window !== "undefined" &&
     "speechSynthesis" in window &&
@@ -60,12 +63,18 @@ export function useSpeech() {
     if (!ttsSupported) return;
     window.speechSynthesis.cancel();
     setIsSpeaking(false);
-  }, [ttsSupported]);
+    setCaptionText("");
+  }, [ttsSupported, setCaptionText]);
 
   const speak = useCallback(
-    (text, langCode = "en") => {
+    (text, langCode = "en", options = {}) => {
       setVoiceNotice("");
       if (!text || !text.trim()) return false;
+
+      if (captionsEnabled) {
+        setCaptionText(text);
+      }
+
       if (!ttsSupported) {
         setVoiceNotice("Browser text-to-speech is not supported here. Showing text response.");
         return false;
@@ -87,6 +96,7 @@ export function useSpeech() {
 
       window.speechSynthesis.cancel();
       const utterance = new window.SpeechSynthesisUtterance(text);
+      utterance.rate = Number(options.rate || savedRate || 1.0);
       if (matchedVoice) {
         utterance.voice = matchedVoice;
         utterance.lang = matchedVoice.lang;
@@ -94,22 +104,31 @@ export function useSpeech() {
         utterance.lang = targetLang === "te" ? "te-IN" : "en-IN";
       }
 
-      utterance.onstart = () => setIsSpeaking(true);
-      utterance.onend = () => setIsSpeaking(false);
+      utterance.onstart = () => {
+        setIsSpeaking(true);
+        if (captionsEnabled) setCaptionText(text);
+      };
+      utterance.onend = () => {
+        setIsSpeaking(false);
+        setCaptionText("");
+      };
       utterance.onerror = () => {
         setIsSpeaking(false);
+        setCaptionText("");
         setVoiceNotice("Speech playback failed on this device; text remains visible.");
       };
       window.speechSynthesis.speak(utterance);
       return true;
     },
-    [findBestVoice, ttsSupported, voices.length]
+    [captionsEnabled, findBestVoice, savedRate, setCaptionText, ttsSupported, voices.length]
   );
 
   const startRecording = useCallback(async () => {
     setMicError("");
     if (!micSupported) {
-      setMicError("Microphone recording is unavailable in this browser. Please type your message or upload an audio file.");
+      setMicError(
+        "Microphone recording is unavailable in this browser. Please type your message or upload an audio file."
+      );
       return false;
     }
 

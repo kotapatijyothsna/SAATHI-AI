@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { Edit2, Plus, Shield, Trash2, Users } from "lucide-react";
+import { Plus, Shield, Users } from "lucide-react";
+import EmergencyContactCard from "../components/EmergencyContactCard";
+import { useAccessibility } from "../context/AccessibilityContext";
 import api from "../services/api";
 
 export default function TrustedContactsPage() {
+  const { t } = useAccessibility();
   const [contacts, setContacts] = useState([]);
+  const [deliveries, setDeliveries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editingId, setEditingId] = useState(null);
@@ -12,14 +16,19 @@ export default function TrustedContactsPage() {
     relationship_label: "",
     phone: "",
     email: "",
+    preferred_channels: "email",
     notify_consent: false,
     is_primary: false,
   });
 
   const loadContacts = useCallback(async () => {
     try {
-      const { data } = await api.get("/safety/contacts");
-      setContacts(data);
+      const [cRes, delRes] = await Promise.all([
+        api.get("/safety/contacts"),
+        api.get("/safety/delivery-status"),
+      ]);
+      setContacts(cRes.data);
+      setDeliveries(delRes.data);
       setError("");
     } catch (err) {
       setError(err.response?.data?.detail || "Failed to load trusted contacts.");
@@ -39,6 +48,7 @@ export default function TrustedContactsPage() {
       relationship_label: "",
       phone: "",
       email: "",
+      preferred_channels: "email",
       notify_consent: false,
       is_primary: false,
     });
@@ -52,6 +62,7 @@ export default function TrustedContactsPage() {
       relationship_label: form.relationship_label || null,
       phone: form.phone || null,
       email: form.email || null,
+      preferred_channels: form.preferred_channels,
       notify_consent: form.notify_consent,
       is_primary: form.is_primary,
     };
@@ -68,6 +79,17 @@ export default function TrustedContactsPage() {
     }
   };
 
+  const handleToggleConsent = async (contact) => {
+    try {
+      await api.put(`/safety/contacts/${contact.id}`, {
+        notify_consent: !contact.notify_consent,
+      });
+      loadContacts();
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not update email consent.");
+    }
+  };
+
   const startEdit = (c) => {
     setEditingId(c.id);
     setForm({
@@ -75,6 +97,7 @@ export default function TrustedContactsPage() {
       relationship_label: c.relationship_label || "",
       phone: c.phone || "",
       email: c.email || "",
+      preferred_channels: c.preferred_channels || "email",
       notify_consent: c.notify_consent,
       is_primary: c.is_primary,
     });
@@ -90,20 +113,29 @@ export default function TrustedContactsPage() {
     }
   };
 
+  const latestByContact = (contactId) =>
+    deliveries.find((d) => d.trusted_contact_id === contactId) || null;
+
   return (
     <div>
       <div style={{ marginBottom: "1.25rem" }}>
-        <h1 style={{ margin: "0 0 0.25rem", fontSize: "1.5rem" }}>Trusted Contacts</h1>
+        <h1 style={{ margin: "0 0 0.25rem", fontSize: "1.5rem" }}>
+          {t("Trusted Contacts (Email & WhatsApp)", "నమ్మకమైన వ్యక్తులు (ఇమెయిల్ & వాట్సాప్)")}
+        </h1>
         <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.92rem" }}>
-          Manage family members or friends and explicitly control who has notification consent.
+          {t(
+            "Add trusted contacts, choose Email or WhatsApp Cloud API channels, verify details, and manage consent.",
+            "నమ్మకమైన వారి వివరాలు, Email లేదా WhatsApp అనుమతులు నిర్వహించండి."
+          )}
         </p>
       </div>
 
       <div className="alert alert-info">
         <Shield size={18} style={{ flexShrink: 0, marginTop: "2px" }} />
         <div>
-          <strong>Consent Control:</strong> SAATHI AI never notifies a contact unless{" "}
-          <strong>Notification Consent</strong> is explicitly enabled below.
+          <strong>Consent Control:</strong> SAATHI AI only sends automatic safety check-in and SOS
+          notifications (via Resend Email and/or official WhatsApp Business Cloud API) to contacts
+          with <strong>Notification Consent</strong> enabled.
         </div>
       </div>
 
@@ -141,28 +173,43 @@ export default function TrustedContactsPage() {
                 />
               </div>
               <div className="form-group">
-                <label className="form-label" htmlFor="tc-phone">Phone (optional)</label>
+                <label className="form-label" htmlFor="tc-phone">Mobile Number (for WhatsApp Cloud API, with country code)</label>
                 <input
                   id="tc-phone"
                   type="text"
                   className="form-control"
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  placeholder="+91 ..."
+                  placeholder="+919876543210"
                 />
               </div>
             </div>
 
-            <div className="form-group">
-              <label className="form-label" htmlFor="tc-email">Email (for optional Resend check-in alerts)</label>
-              <input
-                id="tc-email"
-                type="email"
-                className="form-control"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                placeholder="contact@example.com"
-              />
+            <div className="grid-2" style={{ gap: "0.75rem" }}>
+              <div className="form-group">
+                <label className="form-label" htmlFor="tc-email">Email (for Resend email notifications)</label>
+                <input
+                  id="tc-email"
+                  type="email"
+                  className="form-control"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="contact@example.com"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="tc-chan">Preferred Notification Channels</label>
+                <select
+                  id="tc-chan"
+                  className="form-control"
+                  value={form.preferred_channels}
+                  onChange={(e) => setForm({ ...form, preferred_channels: e.target.value })}
+                >
+                  <option value="email">Email Only</option>
+                  <option value="whatsapp">WhatsApp Only</option>
+                  <option value="both">Both Email & WhatsApp</option>
+                </select>
+              </div>
             </div>
 
             <div className="form-group" style={{ flexDirection: "row", alignItems: "center", gap: "0.6rem" }}>
@@ -173,7 +220,7 @@ export default function TrustedContactsPage() {
                 onChange={(e) => setForm({ ...form, notify_consent: e.target.checked })}
               />
               <label htmlFor="tc-consent" className="form-label" style={{ margin: 0 }}>
-                Grant explicit notification consent for unconfirmed check-ins
+                Enable automatic email notifications for this contact
               </label>
             </div>
 
@@ -203,57 +250,35 @@ export default function TrustedContactsPage() {
           </form>
         </div>
 
-        <div className="card">
-          <div className="card-header">
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+          <div className="card" style={{ paddingBottom: "0.9rem" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
               <Users size={18} color="var(--primary)" />
-              <h3 className="card-title">Your Contacts ({contacts.length})</h3>
+              <h3 className="card-title">Your Trusted Contacts ({contacts.length})</h3>
             </div>
           </div>
 
           {loading ? (
-            <p style={{ color: "var(--text-muted)" }}>Loading contacts...</p>
+            <div className="card">Loading contacts...</div>
           ) : contacts.length === 0 ? (
-            <p style={{ color: "var(--text-muted)", margin: 0 }}>No trusted contacts added yet.</p>
-          ) : (
-            <div className="item-list">
-              {contacts.map((c) => (
-                <div key={c.id} className="item-row">
-                  <div>
-                    <div style={{ fontWeight: 600 }}>
-                      {c.name}{" "}
-                      {c.is_primary && <span className="badge badge-primary">Primary</span>}{" "}
-                      <span className={`badge ${c.notify_consent ? "badge-teal" : "badge-neutral"}`}>
-                        {c.notify_consent ? "Consent Granted" : "No Notify Consent"}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
-                      {c.relationship_label || "Contact"}
-                      {c.phone ? ` · ${c.phone}` : ""}
-                      {c.email ? ` · ${c.email}` : ""}
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", gap: "0.35rem" }}>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => startEdit(c)}
-                      aria-label={`Edit ${c.name}`}
-                    >
-                      <Edit2 size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      onClick={() => handleDelete(c.id)}
-                      aria-label={`Delete ${c.name}`}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+            <div className="card">
+              <p style={{ color: "var(--text-muted)", margin: 0 }}>
+                No trusted contacts added yet. Add a family member or friend on the left.
+              </p>
             </div>
+          ) : (
+            contacts.map((c) => (
+              <EmergencyContactCard
+                key={c.id}
+                contact={c}
+                latestDelivery={latestByContact(c.id)}
+                onToggleConsent={handleToggleConsent}
+                onVerified={() => loadContacts()}
+                onTestEmailSent={() => loadContacts()}
+                onEdit={startEdit}
+                onDelete={handleDelete}
+              />
+            ))
           )}
         </div>
       </div>

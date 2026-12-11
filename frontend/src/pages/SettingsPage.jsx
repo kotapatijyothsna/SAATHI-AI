@@ -1,9 +1,13 @@
 import { useState } from "react";
-import { Save } from "lucide-react";
+import { Accessibility, Save } from "lucide-react";
+import SafetySettings from "../components/SafetySettings";
+import { useAccessibility } from "../context/AccessibilityContext";
 import { useAuth } from "../context/AuthContext";
 
 export default function SettingsPage() {
   const { user, updateProfile } = useAuth();
+  const { updateAccessibility, t } = useAccessibility();
+
   const [form, setForm] = useState({
     full_name: user?.full_name || "",
     preferred_language: user?.profile?.preferred_language || "en",
@@ -11,8 +15,13 @@ export default function SettingsPage() {
     living_situation: user?.profile?.living_situation || "",
     phone_number: user?.profile?.phone_number || "",
     bio: user?.profile?.bio || "",
-    memory_consent: user?.profile?.memory_consent ?? false,
     notifications_enabled: user?.profile?.notifications_enabled ?? true,
+    font_scale: user?.profile?.font_scale || "normal",
+    high_contrast: user?.profile?.high_contrast ?? false,
+    captions_enabled: user?.profile?.captions_enabled ?? true,
+    speech_rate: user?.profile?.speech_rate ?? 1.0,
+    elderly_mode: user?.profile?.elderly_mode ?? false,
+    low_literacy_mode: user?.profile?.low_literacy_mode ?? false,
   });
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -24,8 +33,18 @@ export default function SettingsPage() {
     setError("");
     setSaving(true);
     try {
-      await updateProfile(form);
-      setStatus("Profile settings saved to the database.");
+      const payload = { ...form, speech_rate: Number(form.speech_rate) };
+      await updateProfile(payload);
+      await updateAccessibility({
+        preferred_language: payload.preferred_language,
+        font_scale: payload.font_scale,
+        high_contrast: payload.high_contrast,
+        captions_enabled: payload.captions_enabled,
+        speech_rate: payload.speech_rate,
+        elderly_mode: payload.elderly_mode,
+        low_literacy_mode: payload.low_literacy_mode,
+      });
+      setStatus(t("Profile and accessibility preferences saved.", "ప్రొఫైల్ & యాక్సెసిబిలిటీ సెట్టింగ్స్ సేవ్ అయ్యాయి."));
     } catch (err) {
       setError(err.response?.data?.detail || "Could not update profile.");
     } finally {
@@ -36,18 +55,23 @@ export default function SettingsPage() {
   return (
     <div>
       <div style={{ marginBottom: "1.25rem" }}>
-        <h1 style={{ margin: "0 0 0.25rem", fontSize: "1.5rem" }}>Profile & Settings</h1>
+        <h1 style={{ margin: "0 0 0.25rem", fontSize: "1.5rem" }}>
+          {t("Profile, Accessibility & Settings", "ప్రొఫైల్, యాక్సెసిబిలిటీ & సెట్టింగ్స్")}
+        </h1>
         <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.92rem" }}>
-          Manage your account preferences and inspect active SAATHI AI capabilities.
+          {t(
+            "Customize readability, speech rate, captions, elderly-friendly views, and safety escalation.",
+            "ఫాంట్ పరిమాణం, హై కాంట్రాస్ట్, క్యాప్షన్లు, పెద్దల మోడ్ మరియు సేఫ్టీ సెట్టింగ్స్ మార్చుకోండి."
+          )}
         </p>
       </div>
 
-      {status && <div className="alert alert-success">{status}</div>}
-      {error && <div className="alert alert-error">{error}</div>}
+      {status && <div role="status" className="alert alert-success">{status}</div>}
+      {error && <div role="alert" className="alert alert-error">{error}</div>}
 
       <div className="grid-2" style={{ alignItems: "start" }}>
         <div className="card">
-          <h3 className="card-title" style={{ marginBottom: "1rem" }}>Personal Preferences</h3>
+          <h3 className="card-title" style={{ marginBottom: "1rem" }}>Personal & Accessibility Preferences</h3>
           <form onSubmit={handleSubmit}>
             <div className="form-group">
               <label className="form-label" htmlFor="set-name">Full Name</label>
@@ -71,7 +95,7 @@ export default function SettingsPage() {
                   onChange={(e) => setForm({ ...form, preferred_language: e.target.value })}
                 >
                   <option value="en">English</option>
-                  <option value="te">Telugu</option>
+                  <option value="te">Telugu (తెలుగు)</option>
                 </select>
               </div>
               <div className="form-group">
@@ -82,6 +106,37 @@ export default function SettingsPage() {
                   className="form-control"
                   value={form.timezone}
                   onChange={(e) => setForm({ ...form, timezone: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="grid-2" style={{ gap: "0.75rem" }}>
+              <div className="form-group">
+                <label className="form-label" htmlFor="set-font">Font Size</label>
+                <select
+                  id="set-font"
+                  className="form-control"
+                  value={form.font_scale}
+                  onChange={(e) => setForm({ ...form, font_scale: e.target.value })}
+                >
+                  <option value="normal">Normal (Default)</option>
+                  <option value="large">Large</option>
+                  <option value="xlarge">Extra Large</option>
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" htmlFor="set-rate">
+                  Speech Rate ({Number(form.speech_rate).toFixed(1)}x)
+                </label>
+                <input
+                  id="set-rate"
+                  type="range"
+                  min="0.7"
+                  max="1.4"
+                  step="0.1"
+                  value={form.speech_rate}
+                  onChange={(e) => setForm({ ...form, speech_rate: Number(e.target.value) })}
                 />
               </div>
             </div>
@@ -108,67 +163,70 @@ export default function SettingsPage() {
               />
             </div>
 
-            <div className="form-group" style={{ flexDirection: "row", alignItems: "center", gap: "0.6rem" }}>
-              <input
-                id="set-mem"
-                type="checkbox"
-                checked={form.memory_consent}
-                onChange={(e) => setForm({ ...form, memory_consent: e.target.checked })}
-              />
-              <label htmlFor="set-mem" className="form-label" style={{ margin: 0 }}>
-                Allow Personal Memory (consent-based preferences)
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", marginBottom: "1rem" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.9rem" }}>
+                <input
+                  type="checkbox"
+                  checked={form.high_contrast}
+                  onChange={(e) => setForm({ ...form, high_contrast: e.target.checked })}
+                />
+                <span>High-Contrast Mode</span>
               </label>
-            </div>
-
-            <div className="form-group" style={{ flexDirection: "row", alignItems: "center", gap: "0.6rem" }}>
-              <input
-                id="set-notif"
-                type="checkbox"
-                checked={form.notifications_enabled}
-                onChange={(e) => setForm({ ...form, notifications_enabled: e.target.checked })}
-              />
-              <label htmlFor="set-notif" className="form-label" style={{ margin: 0 }}>
-                Enable in-app reminder & safety notifications
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.9rem" }}>
+                <input
+                  type="checkbox"
+                  checked={form.captions_enabled}
+                  onChange={(e) => setForm({ ...form, captions_enabled: e.target.checked })}
+                />
+                <span>Show Live Spoken Captions</span>
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.9rem" }}>
+                <input
+                  type="checkbox"
+                  checked={form.elderly_mode}
+                  onChange={(e) => setForm({ ...form, elderly_mode: e.target.checked })}
+                />
+                <span>Elderly-Friendly Dashboard (Large Buttons & Minimal Navigation)</span>
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.9rem" }}>
+                <input
+                  type="checkbox"
+                  checked={form.low_literacy_mode}
+                  onChange={(e) => setForm({ ...form, low_literacy_mode: e.target.checked })}
+                />
+                <span>Low Digital-Literacy Mode (Step-by-Step Guided Assistance)</span>
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.9rem" }}>
+                <input
+                  type="checkbox"
+                  checked={form.notifications_enabled}
+                  onChange={(e) => setForm({ ...form, notifications_enabled: e.target.checked })}
+                />
+                <span>Enable in-app and email reminder & safety notifications</span>
               </label>
             </div>
 
             <button type="submit" className="btn btn-primary" disabled={saving}>
               <Save size={16} />
-              <span>{saving ? "Saving..." : "Save Profile"}</span>
+              <span>{saving ? "Saving..." : "Save All Preferences"}</span>
             </button>
           </form>
         </div>
 
-        <div className="card">
-          <h3 className="card-title" style={{ marginBottom: "0.75rem" }}>Development Phase Status</h3>
-          <div className="item-list">
-            <div className="item-row">
-              <div>
-                <strong>Phase 1 – Foundation & MVP</strong>
-                <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-                  Auth, Dashboard, Gemini Multi-Agent Chat, Reminders + APScheduler, Routines, Household
-                </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <SafetySettings />
+
+          <div className="card">
+            <div className="card-header">
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <Accessibility size={18} color="var(--teal)" />
+                <h3 className="card-title">Accessibility & Safety Summary</h3>
               </div>
-              <span className="badge badge-success">Active</span>
             </div>
-            <div className="item-row">
-              <div>
-                <strong>Phase 2 – Voice, Safety & Advanced Agents</strong>
-                <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-                  faster-whisper (EN/TE), Web Speech TTS, Safety Check-ins, Trusted Contacts, Social, Memory
-                </div>
-              </div>
-              <span className="badge badge-success">Active</span>
-            </div>
-            <div className="item-row">
-              <div>
-                <strong>Phase 3 – Production & Deployment</strong>
-                <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-                  PostgreSQL, Alembic, Security Hardening, Vercel & Render Deployment
-                </div>
-              </div>
-              <span className="badge badge-neutral">Pending Approval</span>
-            </div>
+            <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-secondary)" }}>
+              All accessibility settings (font scale, high contrast, speech rate, captions, elderly mode,
+              and low digital-literacy guided mode) persist to your account profile in the database.
+            </p>
           </div>
         </div>
       </div>

@@ -1,7 +1,10 @@
 """Pytest fixtures for isolated SQLite backend and agent testing."""
 
+import os
 import sys
 from pathlib import Path
+
+os.environ["RATE_LIMIT_ENABLED"] = "false"
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +17,9 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from backend.app.database import Base, get_db
 from backend.app.main import app
+from backend.app.middleware.rate_limit import limiter
+
+limiter.enabled = False
 
 
 @pytest.fixture()

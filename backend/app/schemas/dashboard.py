@@ -5,8 +5,10 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from backend.app.schemas.household import HouseholdTaskOut, ShoppingItemOut
+from backend.app.schemas.medication import MedicationReminderOut
 from backend.app.schemas.reminder import ReminderOut
 from backend.app.schemas.routine import RoutineOut
+from backend.app.schemas.social import SocialEventOut
 
 
 class DashboardSummaryOut(BaseModel):
@@ -29,4 +31,6 @@ class DashboardSummaryOut(BaseModel):
     routine_tasks: list[RoutineOut]
     pending_household: list[HouseholdTaskOut]
     shopping_items: list[ShoppingItemOut]
+    upcoming_medications: list[MedicationReminderOut] = []
+    upcoming_events: list[SocialEventOut] = []
     generated_at: datetime

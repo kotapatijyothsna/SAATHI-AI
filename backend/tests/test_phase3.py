@@ -75,7 +75,7 @@ def test_voice_disabled_fallback(client, monkeypatch):
     assert "disabled" in tr_resp.json()["error"].lower()
 
 
-def test_alembic_upgrade_creates_all_12_tables(tmp_path):
+def test_alembic_upgrade_removes_memory_and_creates_all_tables(tmp_path):
     db_path = tmp_path / "alembic_test.db"
     db_url = f"sqlite:///{db_path.as_posix()}"
 
@@ -89,8 +89,13 @@ def test_alembic_upgrade_creates_all_12_tables(tmp_path):
     assert result.returncode == 0, result.stderr
 
     engine = create_engine(db_url)
-    tables = set(inspect(engine).get_table_names())
+    insp = inspect(engine)
+    tables = set(insp.get_table_names())
+    profile_cols = {c["name"] for c in insp.get_columns("user_profiles")}
     engine.dispose()
+
+    assert "user_memories" not in tables
+    assert "memory_consent" not in profile_cols
 
     expected = {
         "users",
@@ -102,7 +107,11 @@ def test_alembic_upgrade_creates_all_12_tables(tmp_path):
         "household_tasks",
         "shopping_list_items",
         "social_reminders",
-        "user_memories",
+        "social_events",
+        "event_reminders",
+        "medications",
+        "medication_reminders",
+        "notification_preferences",
         "notifications",
         "chat_messages",
     }

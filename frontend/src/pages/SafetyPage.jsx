@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertCircle, CheckCircle2, Play, Plus, ShieldCheck, Users } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  ExternalLink,
+  MapPin,
+  Phone,
+  Play,
+  Plus,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
+import SafetySettings from "../components/SafetySettings";
+import SOSButton from "../components/SOSButton";
+import { useAccessibility } from "../context/AccessibilityContext";
 import api from "../services/api";
 
 function defaultCheckinDatetime() {
@@ -11,8 +24,11 @@ function defaultCheckinDatetime() {
 }
 
 export default function SafetyPage() {
+  const { t } = useAccessibility();
   const [checkins, setCheckins] = useState([]);
   const [contacts, setContacts] = useState([]);
+  const [deliveries, setDeliveries] = useState([]);
+  const [sosEvents, setSosEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -24,14 +40,25 @@ export default function SafetyPage() {
     notes: "",
   });
 
+  // Nearby Verified Emergency Facilities
+  const [facilityCategory, setFacilityCategory] = useState("all");
+  const [coords, setCoords] = useState(null);
+  const [nearbyData, setNearbyData] = useState(null);
+  const [loadingNearby, setLoadingNearby] = useState(false);
+  const [nearbyError, setNearbyError] = useState("");
+
   const loadData = useCallback(async () => {
     try {
-      const [cRes, tcRes] = await Promise.all([
+      const [cRes, tcRes, delRes, sosRes] = await Promise.all([
         api.get("/safety/checkins"),
         api.get("/safety/contacts"),
+        api.get("/safety/delivery-status"),
+        api.get("/safety/sos"),
       ]);
       setCheckins(cRes.data);
       setContacts(tcRes.data);
+      setDeliveries(delRes.data);
+      setSosEvents(sosRes.data);
       setError("");
     } catch (err) {
       setError(err.response?.data?.detail || "Failed to load safety check-ins.");
@@ -43,6 +70,47 @@ export default function SafetyPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const fetchNearbyFacilities = async (lat, lon, cat = facilityCategory) => {
+    setLoadingNearby(true);
+    setNearbyError("");
+    try {
+      const { data } = await api.get("/safety/nearby-facilities", {
+        params: { lat, lon, radius_meters: 5000, category: cat },
+      });
+      setNearbyData(data);
+      if (data.error) setNearbyError(data.error);
+    } catch (err) {
+      setNearbyError(err.response?.data?.detail || "Could not load nearby emergency services.");
+    } finally {
+      setLoadingNearby(false);
+    }
+  };
+
+  const handleFindNearby = (cat = facilityCategory) => {
+    setNearbyError("");
+    if (coords) {
+      fetchNearbyFacilities(coords.latitude, coords.longitude, cat);
+      return;
+    }
+    if (!("geolocation" in navigator)) {
+      setNearbyError("Browser geolocation is unavailable on this device.");
+      return;
+    }
+    setLoadingNearby(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const next = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+        setCoords(next);
+        fetchNearbyFacilities(next.latitude, next.longitude, cat);
+      },
+      (err) => {
+        setLoadingNearby(false);
+        setNearbyError(`GPS permission required to locate nearby facilities (${err.message}).`);
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -58,7 +126,7 @@ export default function SafetyPage() {
       });
       setNotice(
         form.is_test_mode
-          ? "Test-mode check-in created. Check Alerts in the top bar for the simulated notification."
+          ? "Test-mode check-in created."
           : "Safety check-in scheduled."
       );
       window.dispatchEvent(new Event("saathi-notifications-updated"));
@@ -93,9 +161,19 @@ export default function SafetyPage() {
     try {
       await api.post(`/safety/checkins/${id}/test-notify`);
       window.dispatchEvent(new Event("saathi-notifications-updated"));
-      setNotice("Simulated check-in notification sent. Open Alerts in the top bar to view it.");
+      setNotice("Simulated check-in notification sent.");
+      loadData();
     } catch (err) {
       setError(err.response?.data?.detail || "Could not trigger test notification.");
+    }
+  };
+
+  const handleAcknowledgeDelivery = async (statusId) => {
+    try {
+      await api.post(`/safety/delivery-status/${statusId}/acknowledge`);
+      loadData();
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not record acknowledgement.");
     }
   };
 
@@ -114,9 +192,14 @@ export default function SafetyPage() {
         }}
       >
         <div>
-          <h1 style={{ margin: "0 0 0.25rem", fontSize: "1.5rem" }}>Consent-Based Safety Check-ins</h1>
+          <h1 style={{ margin: "0 0 0.25rem", fontSize: "1.5rem" }}>
+            {t("SOS Emergency & Safety Check-ins", "SOS అత్యవసర సహాయం & సేఫ్టీ")}
+          </h1>
           <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.92rem" }}>
-            Schedule regular status check-ins, configure grace periods, and run safe test-mode drills.
+            {t(
+              "Trigger confirmed SOS alerts with GPS & maps link, locate nearby hospitals/police/fire stations, and manage check-ins.",
+              "GPS లొకేషన్‌తో SOS పంపండి, సమీప ఆసుపత్రులు/పోలీస్/ఫైర్ స్టేషన్లు చూడండి."
+            )}
           </p>
         </div>
         <Link to="/contacts" className="btn btn-secondary btn-sm">
@@ -125,19 +208,110 @@ export default function SafetyPage() {
         </Link>
       </div>
 
+      {/* Prominent SOS Emergency Trigger */}
+      <div className="card" style={{ marginBottom: "1.25rem" }}>
+        <SOSButton
+          onEventCreated={() => loadData()}
+          onLocationFound={(loc) => {
+            setCoords(loc);
+            fetchNearbyFacilities(loc.latitude, loc.longitude, facilityCategory);
+          }}
+        />
+      </div>
+
+      {/* Nearby Verified Emergency Facilities */}
+      <div className="card" style={{ marginBottom: "1.25rem" }}>
+        <div className="card-header" style={{ flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <MapPin size={18} color="var(--danger)" />
+            <h3 className="card-title">Nearby Emergency Facilities (Hospitals, Police, Fire)</h3>
+          </div>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+            <select
+              aria-label="Filter nearby emergency facility type"
+              className="form-control"
+              style={{ width: "auto" }}
+              value={facilityCategory}
+              onChange={(e) => {
+                const nextCat = e.target.value;
+                setFacilityCategory(nextCat);
+                if (coords) fetchNearbyFacilities(coords.latitude, coords.longitude, nextCat);
+              }}
+            >
+              <option value="all">All Facilities</option>
+              <option value="hospital">Hospitals</option>
+              <option value="police">Police Stations</option>
+              <option value="fire_station">Fire Stations</option>
+            </select>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => handleFindNearby(facilityCategory)}
+              disabled={loadingNearby}
+            >
+              <MapPin size={14} />
+              <span>{loadingNearby ? "Searching Nearby..." : "Find Nearby Facilities"}</span>
+            </button>
+          </div>
+        </div>
+
+        <p style={{ margin: "0 0 0.75rem", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+          {nearbyData?.safety_note ||
+            "SAATHI AI never shares private user details automatically with nearby facilities. Open Directions or call a verified public facility directly."}
+        </p>
+
+        {nearbyError && <div className="alert alert-warning">{nearbyError}</div>}
+
+        {nearbyData?.facilities?.length > 0 && (
+          <div className="item-list">
+            {nearbyData.facilities.map((fac, idx) => (
+              <div key={`${fac.name}-${idx}`} className="item-row" style={{ flexWrap: "wrap" }}>
+                <div>
+                  <div style={{ fontWeight: 600 }}>
+                    {fac.name}{" "}
+                    <span className="badge badge-primary">{fac.category.replace("_", " ")}</span>{" "}
+                    <span className="badge badge-neutral">{fac.distance_km} km</span>
+                  </div>
+                  <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
+                    {fac.address} · {fac.source}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                  <a
+                    href={fac.directions_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-teal btn-sm"
+                  >
+                    <ExternalLink size={14} />
+                    <span>Directions</span>
+                  </a>
+                  {fac.phone && (
+                    <a href={`tel:${fac.phone}`} className="btn btn-secondary btn-sm">
+                      <Phone size={14} />
+                      <span>Call ({fac.phone})</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="alert alert-info">
         <AlertCircle size={18} style={{ flexShrink: 0, marginTop: "2px" }} />
         <div>
           <strong>Safety Policy:</strong> A missed check-in does <em>not</em> prove an emergency.
           SAATHI AI never detects falls/accidents without hardware, never contacts anyone without explicit
-          user consent, and never automatically contacts emergency services.
+          user consent, and never automatically contacts emergency services (108/112/911).
         </div>
       </div>
 
       {notice && <div className="alert alert-success">{notice}</div>}
       {error && <div className="alert alert-error">{error}</div>}
 
-      <div className="grid-2" style={{ alignItems: "start" }}>
+      <div className="grid-2" style={{ alignItems: "start", marginBottom: "1.25rem" }}>
         <div className="card">
           <h3 className="card-title" style={{ marginBottom: "1rem" }}>Schedule Check-in</h3>
           <form onSubmit={handleCreate}>
@@ -268,6 +442,53 @@ export default function SafetyPage() {
                       </button>
                     )}
                   </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Escalation Settings & Delivery Status vs Human Acknowledgement */}
+      <div className="grid-2" style={{ alignItems: "start" }}>
+        <SafetySettings />
+
+        <div className="card">
+          <div className="card-header">
+            <h3 className="card-title">Email & WhatsApp Delivery vs Acknowledgement</h3>
+            <span className="badge badge-neutral">{sosEvents.length} SOS / {deliveries.length} Deliveries</span>
+          </div>
+
+          {deliveries.length === 0 ? (
+            <p style={{ color: "var(--text-muted)", margin: 0 }}>
+              No alert deliveries logged yet. Trigger a Test Mode SOS above to inspect delivery tracking.
+            </p>
+          ) : (
+            <div className="item-list">
+              {deliveries.slice(0, 10).map((d) => (
+                <div key={d.id} className="item-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: "0.35rem" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", width: "100%", flexWrap: "wrap", gap: "0.4rem" }}>
+                    <strong>{d.contact_name} ({d.channel.toUpperCase()})</strong>
+                    <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                      <span className="badge badge-primary">Delivery: {d.delivery_state}</span>
+                      <span className={`badge ${d.acknowledged ? "badge-success" : "badge-warning"}`}>
+                        {d.acknowledged ? "Human Acknowledged" : "Not Yet Acknowledged"}
+                      </span>
+                    </div>
+                  </div>
+                  {d.detail && (
+                    <span style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>{d.detail}</span>
+                  )}
+                  {!d.acknowledged && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleAcknowledgeDelivery(d.id)}
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>Mark Human Acknowledged</span>
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

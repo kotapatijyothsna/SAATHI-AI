@@ -1,8 +1,8 @@
-"""Phase 2 schema models (SafetyCheckin, TrustedContact, SocialReminder, UserMemory)."""
+"""Safety, TrustedContact, SocialEvent, EventReminder, SOSAlert, and DeliveryStatus models."""
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from backend.app.database import Base
@@ -38,6 +38,9 @@ class TrustedContact(Base):
     relationship_label = Column(String(80), nullable=True)
     phone = Column(String(40), nullable=True)
     email = Column(String(255), nullable=True)
+    preferred_channels = Column(String(30), default="email", nullable=False)  # email, whatsapp, both
+    email_verified = Column(Boolean, default=False, nullable=False)
+    phone_verified = Column(Boolean, default=False, nullable=False)
     notify_consent = Column(Boolean, default=False, nullable=False)
     is_primary = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -63,16 +66,96 @@ class SocialReminder(Base):
     user = relationship("User", back_populates="social_reminders")
 
 
-class UserMemory(Base):
-    __tablename__ = "user_memories"
+class SocialEvent(Base):
+    __tablename__ = "social_events"
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
-    category = Column(String(50), default="preference", nullable=False)
-    key = Column(String(120), nullable=False)
-    value = Column(Text, nullable=False)
-    user_approved = Column(Boolean, default=True, nullable=False)
+    title = Column(String(200), nullable=False)
+    description = Column(Text, nullable=True)
+    event_date = Column(Date, index=True, nullable=False)
+    event_time = Column(String(10), nullable=False)  # HH:MM
+    location_or_link = Column(String(500), nullable=True)
+    notes = Column(Text, nullable=True)
+    attendance_status = Column(String(30), default="pending", nullable=False)  # attending, not_attending, pending
+    reminder_at_event_time = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
-    user = relationship("User", back_populates="memories")
+    user = relationship("User", back_populates="social_events")
+    event_reminders = relationship(
+        "EventReminder",
+        back_populates="social_event",
+        cascade="all, delete-orphan",
+    )
+
+
+class EventReminder(Base):
+    __tablename__ = "event_reminders"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    social_event_id = Column(
+        Integer,
+        ForeignKey("social_events.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    reminder_type = Column(String(30), default="day_before", nullable=False)  # day_before, at_event_time
+    scheduled_at = Column(DateTime(timezone=True), index=True, nullable=False)
+    sent = Column(Boolean, default=False, nullable=False)
+    sent_at = Column(DateTime(timezone=True), nullable=True)
+    scheduler_job_id = Column(String(128), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    user = relationship("User", back_populates="event_reminders")
+    social_event = relationship("SocialEvent", back_populates="event_reminders")
+
+
+class EmergencyEvent(Base):
+    __tablename__ = "emergency_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    trigger_source = Column(String(50), default="sos_button", nullable=False)
+    status = Column(String(40), default="active", nullable=False)
+    is_test_mode = Column(Boolean, default=True, nullable=False)
+    notes = Column(Text, nullable=True)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
+    location_accuracy_meters = Column(Float, nullable=True)
+    maps_url = Column(String(500), nullable=True)
+    selected_contact_ids_json = Column(Text, nullable=True)
+    acknowledged_by_name = Column(String(150), nullable=True)
+    triggered_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    cancelled_at = Column(DateTime(timezone=True), nullable=True)
+    acknowledged_at = Column(DateTime(timezone=True), nullable=True)
+
+    user = relationship("User", back_populates="emergency_events")
+    deliveries = relationship("DeliveryStatus", back_populates="emergency_event", cascade="all, delete-orphan")
+
+
+class DeliveryStatus(Base):
+    __tablename__ = "delivery_statuses"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    emergency_event_id = Column(Integer, ForeignKey("emergency_events.id", ondelete="CASCADE"), nullable=True)
+    checkin_id = Column(Integer, ForeignKey("safety_checkins.id", ondelete="CASCADE"), nullable=True)
+    trusted_contact_id = Column(Integer, ForeignKey("trusted_contacts.id", ondelete="SET NULL"), nullable=True)
+    contact_name = Column(String(150), nullable=False)
+    recipient_address = Column(String(255), nullable=True)
+    channel = Column(String(40), default="in_app", nullable=False)  # email, whatsapp, in_app
+    delivery_state = Column(String(40), default="delivered", nullable=False)
+    acknowledged = Column(Boolean, default=False, nullable=False)
+    acknowledged_at = Column(DateTime(timezone=True), nullable=True)
+    detail = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    user = relationship("User", back_populates="delivery_statuses")
+    emergency_event = relationship("EmergencyEvent", back_populates="deliveries")
+
+
+# Clear domain aliases requested in schema spec
+SOSAlert = EmergencyEvent
+NotificationDeliveryStatus = DeliveryStatus

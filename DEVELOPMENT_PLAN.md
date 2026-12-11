@@ -48,9 +48,8 @@
 ### Planned Scope
 - **Voice AI (`VoiceAgent`):** `faster-whisper` (`small`, `cpu`, `int8`), Telugu & English transcription, audio validation, single-load model caching, `/api/voice/transcribe`, Browser Web Speech API TTS with graceful text fallback.
 - **Safety (`SafetyAgent`):** Scheduled check-ins, grace periods, trusted contacts CRUD, consent-based notification workflows, clearly labeled test/simulation mode.
-- **Social Connection (`SocialConnectionAgent`):** Important dates, birthdays, family call reminders, activity suggestions.
-- **Personal Memory (`MemoryAgent`):** User-approved memory storage, review, editing, and deletion.
-- **Notifications:** Enhanced in-app alerts, browser notifications, optional Resend email integration.
+- **Social Connection (`SocialConnectionAgent`):** Important dates, birthdays, family call reminders, meetings & events with 1-day-before reminders.
+- **Notifications:** Enhanced in-app alerts, browser notifications, sound alerts, and automatic Resend API email notifications.
 
 ---
 

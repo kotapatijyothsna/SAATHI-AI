@@ -13,13 +13,17 @@ from backend.app.models.notification import Notification
 from backend.app.models.user import User
 from backend.app.schemas.dashboard import DashboardSummaryOut
 from backend.app.schemas.household import HouseholdTaskOut, ShoppingItemOut
+from backend.app.schemas.medication import MedicationReminderOut
 from backend.app.schemas.reminder import ReminderOut
 from backend.app.schemas.routine import RoutineOut
+from backend.app.schemas.social import SocialEventOut
 from backend.app.services import (
     household_service,
+    medication_service,
     reminder_service,
     routine_service,
     safety_service,
+    social_service,
 )
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
@@ -89,6 +93,33 @@ def get_dashboard_summary(
     else:
         safety_status = "No check-ins scheduled"
 
+    upcoming_med_rems = medication_service.list_medication_reminders(
+        db, current_user.id, status_filter="upcoming", limit=5
+    )
+    med_outs = [
+        MedicationReminderOut(
+            id=mr.id,
+            user_id=mr.user_id,
+            medication_id=mr.medication_id,
+            medication_name=mr.medication.name if mr.medication else "Medication",
+            tablets_per_dose=mr.medication.tablets_per_dose if mr.medication else 1,
+            dosage_instructions=mr.medication.dosage_instructions if mr.medication else "",
+            scheduled_at=mr.scheduled_at,
+            status=mr.status,
+            completed_at=mr.completed_at,
+            notified=mr.notified,
+            created_at=mr.created_at,
+        )
+        for mr in upcoming_med_rems
+    ]
+
+    today_local = local_now.date()
+    upcoming_events = [
+        ev
+        for ev in social_service.list_social_events(db, current_user.id)
+        if ev.event_date >= today_local and ev.attendance_status != "not_attending"
+    ][:5]
+
     return DashboardSummaryOut(
         greeting=_time_greeting(local_now.hour, current_user.full_name),
         current_date=local_now.strftime("%A, %B %d, %Y"),
@@ -109,5 +140,7 @@ def get_dashboard_summary(
         routine_tasks=[RoutineOut.model_validate(t) for t in routine_tasks[:8]],
         pending_household=[HouseholdTaskOut.model_validate(h) for h in pending_household[:5]],
         shopping_items=[ShoppingItemOut.model_validate(s) for s in shopping_items[:8]],
+        upcoming_medications=med_outs,
+        upcoming_events=[SocialEventOut.model_validate(e) for e in upcoming_events],
         generated_at=datetime.now(timezone.utc),
     )

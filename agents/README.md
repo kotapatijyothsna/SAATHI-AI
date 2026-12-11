@@ -10,5 +10,4 @@ All AI reasoning, prompt definitions, Pydantic agent schemas, and orchestration 
 - **`household_agent.py` (`HouseholdAgent`)**: Shopping lists, grocery items, chores, cleaning schedules, and bill reminders.
 - **`safety_agent.py` (`SafetyAgent`)**: Consent-based safety check-ins, grace periods, trusted contacts, and clearly labeled test mode (never claims fall detection or contacts emergency services automatically).
 - **`social_connection_agent.py` (`SocialConnectionAgent`)**: Birthday reminders, family call reminders, important occasions, and social connection suggestions.
-- **`voice_agent.py` (`VoiceAgent`)**: Multilingual English & Telugu speech-to-text via `faster-whisper` (`small`, `cpu`, `int8`), loaded once in memory with concurrency control and file validation.
-- **`memory_agent.py` (`MemoryAgent`)**: Consent-based personal memory storage and retrieval supplying user-approved preferences to `MainAgent` while blocking sensitive secrets.
+- **`voice_agent.py` (`VoiceAgent`)**: Dedicated Voice Agent supporting English & Telugu speech-to-text via `faster-whisper` (`small`, `cpu`, `int8`), plus direct fast single-call AI replies reusing the singleton Gemini client.

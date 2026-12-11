@@ -12,7 +12,6 @@ AgentName = Literal[
     "safety",
     "social_connection",
     "voice",
-    "memory",
     "general",
 ]
 
@@ -35,9 +34,6 @@ ActionType = Literal[
     "add_trusted_contact",
     "create_social_reminder",
     "list_social_reminders",
-    "save_memory",
-    "delete_memory",
-    "list_memories",
 ]
 
 

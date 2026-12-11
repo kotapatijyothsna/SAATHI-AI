@@ -11,12 +11,14 @@ from sqlalchemy.orm import Session
 
 from backend.app.database import SessionLocal
 from backend.app.models.companion import SafetyCheckin, TrustedContact
+from backend.app.models.user import User
 from backend.app.schemas.safety import (
     SafetyCheckinCreate,
     TrustedContactCreate,
     TrustedContactUpdate,
 )
-from backend.app.services.notification_service import create_notification, send_optional_resend_email
+from backend.app.services import CheckInScheduler, DeliveryStatusService, EmailService
+from backend.app.services.notification_service import create_notification
 from backend.app.services.scheduler_service import scheduler
 
 logger = logging.getLogger("saathi.safety")
@@ -74,18 +76,84 @@ def _fire_safety_checkin_grace_expiry(checkin_id: int) -> None:
             is_test=checkin.is_test_mode,
         )
 
-        # Only send optional Resend emails to contacts who explicitly granted notify_consent (and never in fake emergency claims)
-        email_prefix = "[Simulated Test] " if checkin.is_test_mode else ""
-        for contact in consented_contacts:
-            if contact.email:
-                subject = f"{email_prefix}SAATHI AI Check-in Update: {checkin.label}"
-                html = (
-                    f"<p>{email_prefix}This is a consent-based SAATHI AI check-in notice.</p>"
+        # Record delivery status and send email ONLY to contacts who granted notify_consent (never in test mode)
+        user = db.query(User).filter(User.id == checkin.user_id).first()
+        email_enabled = bool(user and user.profile and user.profile.notifications_enabled)
+
+        if checkin.is_test_mode:
+            DeliveryStatusService.record_delivery(
+                db=db,
+                user_id=checkin.user_id,
+                contact_name=", ".join(contact_names) if contact_names else "In-App Alert",
+                channel="email" if contact_names else "in_app",
+                delivery_state="simulated_test",
+                detail="Simulated test mode check-in missed; no external email sent.",
+                checkin_id=checkin.id,
+            )
+        elif not email_enabled:
+            DeliveryStatusService.record_delivery(
+                db=db,
+                user_id=checkin.user_id,
+                contact_name=", ".join(contact_names) if contact_names else "In-App Alert",
+                channel="email",
+                delivery_state="failed",
+                detail="Email notifications disabled by user.",
+                checkin_id=checkin.id,
+            )
+        else:
+            for contact in consented_contacts:
+                if DeliveryStatusService.has_duplicate_delivery(
+                    db=db,
+                    user_id=checkin.user_id,
+                    contact_name=contact.name,
+                    checkin_id=checkin.id,
+                ):
+                    continue
+                if not contact.email:
+                    DeliveryStatusService.record_delivery(
+                        db=db,
+                        user_id=checkin.user_id,
+                        contact_name=contact.name,
+                        channel="email",
+                        delivery_state="failed",
+                        detail="No email address on file for trusted contact.",
+                        checkin_id=checkin.id,
+                        trusted_contact_id=contact.id,
+                    )
+                    continue
+                subject = f"SAATHI AI Check-in Update: {checkin.label}"
+                text_body = (
+                    f"Hello {contact.name},\n\n"
+                    f"This is a consent-based SAATHI AI check-in notice.\n"
+                    f"The check-in '{checkin.label}' was not confirmed within its "
+                    f"{checkin.grace_period_minutes}-minute grace period.\n"
+                    "Reminder: A missed check-in does NOT prove an emergency.\n"
+                )
+                html_body = (
+                    f"<p>Hello <strong>{contact.name}</strong>,</p>"
+                    f"<p>This is a consent-based SAATHI AI check-in notice.</p>"
                     f"<p>The check-in <strong>{checkin.label}</strong> was not confirmed after its "
                     f"{checkin.grace_period_minutes}-minute grace period.</p>"
                     "<p><em>Reminder: A missed check-in does not prove an emergency.</em></p>"
                 )
-                send_optional_resend_email(contact.email, subject, html)
+                ok, detail = EmailService.send_email(contact.email, subject, text_body, html_body)
+                DeliveryStatusService.record_delivery(
+                    db=db,
+                    user_id=checkin.user_id,
+                    contact_name=contact.name,
+                    channel="email",
+                    delivery_state="delivered" if ok else "failed",
+                    detail=detail,
+                    checkin_id=checkin.id,
+                    trusted_contact_id=contact.id,
+                )
+
+        # Optional consent-based escalation when user enabled emergency_escalation_enabled
+        if user and user.profile and user.profile.emergency_escalation_enabled:
+            CheckInScheduler.schedule_escalation_for_missed_checkin(
+                checkin,
+                delay_minutes=user.profile.escalation_delay_minutes,
+            )
     except Exception as exc:
         logger.exception("Error processing safety check-in %s: %s", checkin_id, exc)
         db.rollback()
@@ -178,6 +246,7 @@ def confirm_checkin(db: Session, checkin: SafetyCheckin) -> SafetyCheckin:
     db.commit()
     db.refresh(checkin)
     cancel_safety_checkin_job(checkin.id)
+    CheckInScheduler.cancel_escalation_job(checkin.id)
     return checkin
 
 
@@ -228,6 +297,7 @@ def create_trusted_contact(db: Session, user_id: int, data: TrustedContactCreate
         relationship_label=data.relationship_label.strip() if data.relationship_label else None,
         phone=data.phone.strip() if data.phone else None,
         email=str(data.email).strip().lower() if data.email else None,
+        preferred_channels=data.preferred_channels,
         notify_consent=data.notify_consent,
         is_primary=data.is_primary,
     )
@@ -239,10 +309,29 @@ def create_trusted_contact(db: Session, user_id: int, data: TrustedContactCreate
 
 def update_trusted_contact(db: Session, contact: TrustedContact, data: TrustedContactUpdate) -> TrustedContact:
     updates = data.model_dump(exclude_unset=True)
-    if "email" in updates and updates["email"] is not None:
-        updates["email"] = str(updates["email"]).strip().lower()
+    if "email" in updates:
+        if updates["email"] is not None:
+            new_email = str(updates["email"]).strip().lower()
+            if new_email != (contact.email or ""):
+                contact.email_verified = False
+            updates["email"] = new_email
+        else:
+            contact.email_verified = False
+    if "phone" in updates and updates["phone"] != contact.phone:
+        contact.phone_verified = False
     for key, value in updates.items():
         setattr(contact, key, value)
+    db.commit()
+    db.refresh(contact)
+    return contact
+
+
+def verify_trusted_contact_details(db: Session, contact: TrustedContact) -> TrustedContact:
+    """Validate syntax & format of email and mobile number and update verification flags."""
+    from backend.app.services.WhatsAppService import is_valid_phone_number
+
+    contact.email_verified = bool(contact.email and "@" in contact.email and "." in contact.email.split("@", 1)[1])
+    contact.phone_verified = bool(is_valid_phone_number(contact.phone))
     db.commit()
     db.refresh(contact)
     return contact

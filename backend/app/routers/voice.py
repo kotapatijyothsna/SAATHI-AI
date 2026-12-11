@@ -1,30 +1,35 @@
-"""Multilingual Voice transcription and interaction endpoints (faster-whisper CPU INT8)."""
+"""Dedicated Voice Assistant endpoints independent of normal text chat."""
 
 import tempfile
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
-from sqlalchemy.orm import Session
 
+from agents.tools.gemini_client import gemini_client
 from agents.voice_agent import VoiceAgent
 from backend.app.config import get_settings
-from backend.app.database import get_db
 from backend.app.middleware.auth import get_current_user
 from backend.app.middleware.rate_limit import limiter
 from backend.app.models.user import User
-from backend.app.schemas.voice import VoiceChatOut, VoiceTranscribeOut
-from backend.app.services import chat_service
+from backend.app.schemas.voice import (
+    VoiceAssistOut,
+    VoiceAssistRequest,
+    VoiceChatOut,
+    VoiceTranscribeOut,
+)
 
 router = APIRouter(prefix="/api/voice", tags=["Voice Assistant"])
 
 
 def _get_voice_agent() -> VoiceAgent:
     settings = get_settings()
+    gemini_client.refresh_config(api_key=settings.GEMINI_API_KEY, model_name=settings.GEMINI_MODEL)
     return VoiceAgent(
         model_size=settings.WHISPER_MODEL,
         device=settings.WHISPER_DEVICE,
         compute_type=settings.WHISPER_COMPUTE_TYPE,
+        llm_client=gemini_client,
     )
 
 
@@ -37,6 +42,7 @@ def voice_status():
         "whisper_device": settings.WHISPER_DEVICE,
         "whisper_compute_type": settings.WHISPER_COMPUTE_TYPE,
         "model_loaded": VoiceAgent.is_model_loaded(),
+        "ai_configured": settings.is_gemini_configured(),
         "supported_languages": ["en", "te", "auto"],
     }
 
@@ -48,8 +54,8 @@ async def _run_transcription(file: UploadFile, language: Optional[str]) -> Voice
             success=False,
             model_name=settings.WHISPER_MODEL,
             error=(
-                "Local Whisper speech-to-text is disabled on this server tier to conserve memory. "
-                "Please use text chat or connect a dedicated speech worker."
+                "Local Whisper speech-to-text is disabled on this server tier. "
+                "Use browser speech recognition or text input."
             ),
         )
 
@@ -84,6 +90,32 @@ async def transcribe_audio(
     return await _run_transcription(file, language)
 
 
+@router.post("/assist", response_model=VoiceAssistOut)
+@limiter.limit("30/minute")
+async def voice_assist(
+    request: Request,
+    payload: VoiceAssistRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Process recognized speech directly through VoiceAgent without touching chat history."""
+    agent = _get_voice_agent()
+    history_dicts = [{"role": h.role, "content": h.content} for h in payload.history]
+    res = await agent.generate_voice_reply_async(
+        transcript=payload.transcript.strip(),
+        language=payload.language,
+        history=history_dicts,
+        user_name=current_user.full_name,
+    )
+    return VoiceAssistOut(
+        transcript=payload.transcript.strip(),
+        reply=res["reply"],
+        response_language=res["response_language"],
+        ai_configured=res["ai_configured"],
+        latency_ms=res["latency_ms"],
+        error=res["error"],
+    )
+
+
 @router.post("/chat", response_model=VoiceChatOut)
 @limiter.limit("15/minute")
 async def voice_chat(
@@ -91,11 +123,26 @@ async def voice_chat(
     file: UploadFile = File(...),
     language: Optional[str] = Form(default="auto"),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
 ):
+    """Audio -> faster-whisper -> VoiceAgent fast direct reply (separate from text chat)."""
     transcription = await _run_transcription(file, language)
     if not transcription.success or not transcription.text.strip():
-        return VoiceChatOut(transcription=transcription, chat=None)
+        return VoiceChatOut(transcription=transcription, assist=None, chat=None)
 
-    chat_response = chat_service.process_chat_message(db, current_user, transcription.text)
-    return VoiceChatOut(transcription=transcription, chat=chat_response)
+    agent = _get_voice_agent()
+    target_lang = language if language in ("en", "te") else transcription.detected_language
+    res = await agent.generate_voice_reply_async(
+        transcript=transcription.text,
+        language=target_lang or "auto",
+        history=[],
+        user_name=current_user.full_name,
+    )
+    assist_out = VoiceAssistOut(
+        transcript=transcription.text,
+        reply=res["reply"],
+        response_language=res["response_language"],
+        ai_configured=res["ai_configured"],
+        latency_ms=res["latency_ms"],
+        error=res["error"],
+    )
+    return VoiceChatOut(transcription=transcription, assist=assist_out, chat=None)

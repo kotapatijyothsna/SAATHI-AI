@@ -7,7 +7,6 @@ from typing import Any, Optional
 
 from agents.health_reminder_agent import HealthReminderAgent
 from agents.household_agent import HouseholdAgent
-from agents.memory_agent import MemoryAgent
 from agents.routine_agent import RoutineAgent
 from agents.safety_agent import SafetyAgent
 from agents.schemas.agent_schemas import (
@@ -36,7 +35,6 @@ class AgentOrchestrator:
             "safety": SafetyAgent(self.client),
             "social_connection": SocialConnectionAgent(self.client),
             "voice": VoiceAgent(),
-            "memory": MemoryAgent(self.client),
         }
 
     def coordinate(

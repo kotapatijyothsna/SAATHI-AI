@@ -1,5 +1,6 @@
 """Application configuration using Pydantic Settings."""
 
+from email.utils import parseaddr
 from functools import lru_cache
 from pathlib import Path
 
@@ -9,6 +10,16 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BACKEND_DIR.parent
 DEFAULT_DB_PATH = (BACKEND_DIR / "saathi.db").as_posix()
 DEFAULT_INSECURE_SECRET = "dev-only-insecure-secret-change-in-env"
+CONSUMER_EMAIL_DOMAINS = {
+    "gmail.com",
+    "googlemail.com",
+    "yahoo.com",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "icloud.com",
+    "aol.com",
+}
 
 
 class Settings(BaseSettings):
@@ -44,7 +55,15 @@ class Settings(BaseSettings):
     WHISPER_COMPUTE_TYPE: str = "int8"
 
     RESEND_API_KEY: str = ""
-    RESEND_FROM_EMAIL: str = "onboarding@resend.dev"
+    EMAIL_FROM: str = "SAATHI AI <onboarding@resend.dev>"
+
+    WHATSAPP_ACCESS_TOKEN: str = ""
+    WHATSAPP_PHONE_NUMBER_ID: str = ""
+    WHATSAPP_API_VERSION: str = "v20.0"
+    WHATSAPP_TEMPLATE_NAME: str = "saathi_sos_alert"
+    WHATSAPP_TEMPLATE_LANGUAGE: str = "en_US"
+
+    GOOGLE_PLACES_API_KEY: str = ""
 
     def is_production(self) -> bool:
         return self.ENVIRONMENT.strip().lower() == "production"
@@ -61,8 +80,61 @@ class Settings(BaseSettings):
         key = (self.GEMINI_API_KEY or "").strip()
         return bool(key) and key != "your_gemini_api_key"
 
-    def is_resend_configured(self) -> bool:
-        return bool((self.RESEND_API_KEY or "").strip())
+    def sender_address(self) -> str:
+        _, addr = parseaddr((self.EMAIL_FROM or "").strip())
+        return addr.strip().lower()
+
+    def sender_domain(self) -> str:
+        addr = self.sender_address()
+        return addr.split("@", 1)[1] if "@" in addr else ""
+
+    def validate_sender_identity(self) -> tuple[bool, str, str]:
+        """Validate Resend sender domain policy and return `(ok, mode, notice)`."""
+        raw_from = (self.EMAIL_FROM or "").strip()
+        addr = self.sender_address()
+        domain = self.sender_domain()
+
+        if not raw_from or not addr or "@" not in addr or "." not in domain:
+            return (
+                False,
+                "unconfigured",
+                "EMAIL_FROM is missing or invalid. Set a verified domain sender or SAATHI AI <onboarding@resend.dev>.",
+            )
+        if domain in CONSUMER_EMAIL_DOMAINS:
+            return (
+                False,
+                "invalid_consumer_domain",
+                f"Consumer domain '@{domain}' cannot be verified in Resend. Use a verified custom domain or 'SAATHI AI <onboarding@resend.dev>'.",
+            )
+        if addr == "onboarding@resend.dev":
+            return (
+                True,
+                "onboarding_test",
+                "Using Resend test sender (onboarding@resend.dev): delivers to your Resend account email or delivered@resend.dev; verify a custom domain in Resend to email external recipients.",
+            )
+        return (
+            True,
+            "custom_domain",
+            f"Sending from custom domain '@{domain}' (must be verified in your Resend dashboard).",
+        )
+
+    def is_resend_key_configured(self) -> bool:
+        key = (self.RESEND_API_KEY or "").strip()
+        return bool(key) and key != "your_resend_api_key"
+
+    def is_email_configured(self) -> bool:
+        sender_ok, _, _ = self.validate_sender_identity()
+        return self.is_resend_key_configured() and sender_ok
+
+    def is_whatsapp_configured(self) -> bool:
+        token = (self.WHATSAPP_ACCESS_TOKEN or "").strip()
+        phone_id = (self.WHATSAPP_PHONE_NUMBER_ID or "").strip()
+        return (
+            bool(token)
+            and token != "your_whatsapp_cloud_api_token"
+            and bool(phone_id)
+            and phone_id != "your_whatsapp_phone_number_id"
+        )
 
 
 @lru_cache
