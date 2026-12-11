@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Bell,
@@ -38,21 +38,53 @@ export default function DashboardLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
+  const [browserPerm, setBrowserPerm] = useState(() =>
+    typeof window !== "undefined" && "Notification" in window ? window.Notification.permission : "unsupported"
+  );
+  const seenIdsRef = useRef(null);
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = useCallback(async () => {
     try {
       const { data } = await api.get("/notifications");
+      if (seenIdsRef.current === null) {
+        seenIdsRef.current = new Set(data.map((item) => item.id));
+      } else {
+        const newlyAdded = data.filter((item) => !item.is_read && !seenIdsRef.current.has(item.id));
+        newlyAdded.forEach((item) => seenIdsRef.current.add(item.id));
+        if (
+          newlyAdded.length > 0 &&
+          typeof window !== "undefined" &&
+          "Notification" in window &&
+          window.Notification.permission === "granted"
+        ) {
+          const latest = newlyAdded[0];
+          new window.Notification(latest.is_test ? `[Simulated Test] ${latest.title}` : latest.title, {
+            body: latest.message,
+          });
+        }
+      }
       setNotifications(data);
     } catch {
       // ignore silent poll failures
     }
+  }, []);
+
+  const requestBrowserNotifPermission = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    const perm = await window.Notification.requestPermission();
+    setBrowserPerm(perm);
   };
 
   useEffect(() => {
     fetchNotifications();
-    const timer = setInterval(fetchNotifications, 30000);
-    return () => clearInterval(timer);
-  }, []);
+    const timer = setInterval(fetchNotifications, 15000);
+    const onRefresh = () => fetchNotifications();
+    window.addEventListener("saathi-notifications-updated", onRefresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("saathi-notifications-updated", onRefresh);
+    };
+  }, [fetchNotifications]);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
@@ -162,13 +194,25 @@ export default function DashboardLayout() {
               >
                 <div className="card-header" style={{ marginBottom: "0.65rem" }}>
                   <h4 className="card-title" style={{ fontSize: "0.95rem" }}>Notifications</h4>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => setNotifOpen(false)}
-                  >
-                    Close
-                  </button>
+                  <div style={{ display: "flex", gap: "0.35rem", alignItems: "center" }}>
+                    {browserPerm === "default" && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontSize: "0.74rem", padding: "0.2rem 0.45rem" }}
+                        onClick={requestBrowserNotifPermission}
+                      >
+                        Enable Browser Alerts
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setNotifOpen(false)}
+                    >
+                      Close
+                    </button>
+                  </div>
                 </div>
                 {notifications.length === 0 ? (
                   <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--text-muted)" }}>
@@ -180,13 +224,15 @@ export default function DashboardLayout() {
                       <div
                         key={n.id}
                         className={`item-row ${n.is_read ? "completed" : ""}`}
-                        style={{ flexDirection: "column", alignItems: "flex-start", gap: "0.3rem" }}
+                        style={{ flexDirection: "column", alignItems: "flex-start", gap: "0.35rem" }}
                       >
-                        <div style={{ display: "flex", justifyContent: "space-between", width: "100%", gap: "0.4rem" }}>
-                          <strong style={{ fontSize: "0.86rem" }}>
-                            {n.is_test && <span className="badge badge-warning" style={{ marginRight: "0.35rem" }}>TEST</span>}
-                            {n.title}
-                          </strong>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "0.5rem" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                            {n.is_test && <span className="badge badge-warning">Simulated Test</span>}
+                            <span style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>
+                              {new Date(n.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            </span>
+                          </div>
                           {!n.is_read && (
                             <button
                               type="button"
@@ -198,6 +244,9 @@ export default function DashboardLayout() {
                             </button>
                           )}
                         </div>
+                        <strong style={{ fontSize: "0.88rem", color: "var(--text-main)" }}>
+                          {n.title}
+                        </strong>
                         <span style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
                           {n.message}
                         </span>

@@ -97,7 +97,10 @@ def test_safety_checkins_test_mode_and_contacts(client):
     assert sim.status_code == 200
 
     notifs = client.get("/api/notifications", headers=headers1).json()
-    assert any(n["is_test"] is True and "[TEST MODE - SIMULATED]" in n["title"] for n in notifs)
+    assert any(
+        n["is_test"] is True and "simulated test notification" in n["message"].lower()
+        for n in notifs
+    )
 
     # Confirm check-in
     conf = client.post(f"/api/safety/checkins/{chk_id}/confirm", headers=headers1)

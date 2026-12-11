@@ -49,36 +49,38 @@ def _fire_safety_checkin_grace_expiry(checkin_id: int) -> None:
         )
         contact_names = [c.name for c in consented_contacts]
 
-        prefix = "[TEST MODE - SIMULATED] " if checkin.is_test_mode else ""
         if contact_names:
             body = (
-                f"{prefix}Check-in '{checkin.label}' was not confirmed within the "
+                f"Hi, we haven't received your confirmation for '{checkin.label}' within the "
                 f"{checkin.grace_period_minutes}-minute grace period. "
-                f"Note: a missed check-in does NOT prove an emergency. "
-                f"Consented trusted contacts eligible for follow-up: {', '.join(contact_names)}."
+                f"Trusted contacts with notification consent: {', '.join(contact_names)}. "
+                "(Note: A missed check-in does not prove an emergency."
+                + (" Simulated test mode — no external alert sent.)" if checkin.is_test_mode else ")")
             )
         else:
             body = (
-                f"{prefix}Check-in '{checkin.label}' was not confirmed within the "
+                f"Hi, we haven't received your confirmation for '{checkin.label}' within the "
                 f"{checkin.grace_period_minutes}-minute grace period. "
-                "No trusted contacts have notification consent enabled, so no external contact was notified."
+                "No trusted contacts have notification consent enabled."
+                + (" (Simulated test mode)" if checkin.is_test_mode else "")
             )
 
         create_notification(
             db=db,
             user_id=checkin.user_id,
-            title=f"{prefix}Safety Check-in Unconfirmed: {checkin.label}",
+            title=f"Check-in Missed: {checkin.label}",
             message=body,
             notification_type="safety",
             is_test=checkin.is_test_mode,
         )
 
         # Only send optional Resend emails to contacts who explicitly granted notify_consent (and never in fake emergency claims)
+        email_prefix = "[Simulated Test] " if checkin.is_test_mode else ""
         for contact in consented_contacts:
             if contact.email:
-                subject = f"{prefix}SAATHI AI Check-in Update: {checkin.label}"
+                subject = f"{email_prefix}SAATHI AI Check-in Update: {checkin.label}"
                 html = (
-                    f"<p>{prefix}This is a consent-based SAATHI AI check-in notice.</p>"
+                    f"<p>{email_prefix}This is a consent-based SAATHI AI check-in notice.</p>"
                     f"<p>The check-in <strong>{checkin.label}</strong> was not confirmed after its "
                     f"{checkin.grace_period_minutes}-minute grace period.</p>"
                     "<p><em>Reminder: A missed check-in does not prove an emergency.</em></p>"
@@ -157,10 +159,10 @@ def create_checkin(db: Session, user_id: int, data: SafetyCheckinCreate) -> Safe
         create_notification(
             db=db,
             user_id=user_id,
-            title=f"[TEST MODE - SIMULATED] Check-in Scheduled: {checkin.label}",
+            title=f"Check-in Scheduled: {checkin.label}",
             message=(
-                f"Test-mode check-in created with a {checkin.grace_period_minutes}-minute grace period. "
-                "Simulated notifications are clearly labeled and do not represent a real emergency."
+                f"Your check-in is scheduled with a {checkin.grace_period_minutes}-minute grace period. "
+                "Tap 'Confirm I'm Safe' before then, or click 'Simulate Alert' to preview the check-in notification."
             ),
             notification_type="safety",
             is_test=True,
@@ -190,11 +192,11 @@ def trigger_test_notification(db: Session, user_id: int, checkin: SafetyCheckin)
     create_notification(
         db=db,
         user_id=user_id,
-        title=f"[TEST MODE - SIMULATED] Check-in Demo: {checkin.label}",
+        title=f"Are you okay? — {checkin.label}",
         message=(
-            f"Simulated safety check-in notification for demonstration purposes only. "
-            f"Consented contacts that would be notified: {names}. "
-            "No emergency services were contacted."
+            f"Please confirm your '{checkin.label}' check-in. "
+            f"Consented contacts ready for follow-up: {names}. "
+            "(Simulated test notification — no emergency services contacted.)"
         ),
         notification_type="safety",
         is_test=True,

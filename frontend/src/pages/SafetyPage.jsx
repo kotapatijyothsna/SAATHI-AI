@@ -58,9 +58,10 @@ export default function SafetyPage() {
       });
       setNotice(
         form.is_test_mode
-          ? "Test-mode check-in created. Any generated alerts are clearly labeled [TEST MODE]."
+          ? "Test-mode check-in created. Check Alerts in the top bar for the simulated notification."
           : "Safety check-in scheduled."
       );
+      window.dispatchEvent(new Event("saathi-notifications-updated"));
       setForm({
         label: "Evening Check-in",
         scheduled_at: defaultCheckinDatetime(),
@@ -91,7 +92,8 @@ export default function SafetyPage() {
     setNotice("");
     try {
       await api.post(`/safety/checkins/${id}/test-notify`);
-      setNotice("Simulated [TEST MODE] notification generated. Open Alerts in the top bar to inspect it.");
+      window.dispatchEvent(new Event("saathi-notifications-updated"));
+      setNotice("Simulated check-in notification sent. Open Alerts in the top bar to view it.");
     } catch (err) {
       setError(err.response?.data?.detail || "Could not trigger test notification.");
     }
