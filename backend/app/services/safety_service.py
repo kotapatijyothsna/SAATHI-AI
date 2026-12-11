@@ -17,7 +17,7 @@ from backend.app.schemas.safety import (
     TrustedContactCreate,
     TrustedContactUpdate,
 )
-from backend.app.services import CheckInScheduler, DeliveryStatusService, EmailService
+from backend.app.services import CheckInScheduler, DeliveryStatusService, EmailService, audit_service
 from backend.app.services.notification_service import create_notification
 from backend.app.services.scheduler_service import scheduler
 
@@ -37,6 +37,18 @@ def _fire_safety_checkin_grace_expiry(checkin_id: int) -> None:
         checkin = db.query(SafetyCheckin).filter(SafetyCheckin.id == checkin_id).first()
         if not checkin or checkin.status == "confirmed":
             return
+
+        user = db.query(User).filter(User.id == checkin.user_id).first()
+        if user and user.profile:
+            paused_until = user.profile.safety_paused_until
+            is_paused = bool(user.profile.safety_paused) and (
+                paused_until is None or _ensure_utc(paused_until) > datetime.now(timezone.utc)
+            )
+            if is_paused or not user.profile.monitoring_enabled:
+                checkin.status = "confirmed"
+                checkin.notes = (checkin.notes or "") + " [Skipped escalation: check-in monitoring paused/away]"
+                db.commit()
+                return
 
         checkin.status = "missed"
         db.commit()
@@ -77,7 +89,6 @@ def _fire_safety_checkin_grace_expiry(checkin_id: int) -> None:
         )
 
         # Record delivery status and send email ONLY to contacts who granted notify_consent (never in test mode)
-        user = db.query(User).filter(User.id == checkin.user_id).first()
         email_enabled = bool(user and user.profile and user.profile.notifications_enabled)
 
         if checkin.is_test_mode:
@@ -237,6 +248,17 @@ def create_checkin(db: Session, user_id: int, data: SafetyCheckinCreate) -> Safe
         )
 
     schedule_safety_checkin(checkin)
+    audit_service.record_audit(
+        db=db,
+        owner_user_id=user_id,
+        actor_user_id=user_id,
+        actor_name="User",
+        actor_role="user",
+        action="requested",
+        object_type="safety_checkin",
+        object_id=checkin.id,
+        reason=f"Scheduled check-in '{checkin.label}'",
+    )
     return checkin
 
 
@@ -247,6 +269,17 @@ def confirm_checkin(db: Session, checkin: SafetyCheckin) -> SafetyCheckin:
     db.refresh(checkin)
     cancel_safety_checkin_job(checkin.id)
     CheckInScheduler.cancel_escalation_job(checkin.id)
+    audit_service.record_audit(
+        db=db,
+        owner_user_id=checkin.user_id,
+        actor_user_id=checkin.user_id,
+        actor_name="User",
+        actor_role="user",
+        action="completed",
+        object_type="safety_checkin",
+        object_id=checkin.id,
+        reason=f"Confirmed safety check-in '{checkin.label}' (I am okay)",
+    )
     return checkin
 
 
@@ -277,7 +310,7 @@ def list_trusted_contacts(db: Session, user_id: int) -> list[TrustedContact]:
     return (
         db.query(TrustedContact)
         .filter(TrustedContact.user_id == user_id)
-        .order_by(TrustedContact.is_primary.desc(), TrustedContact.id.asc())
+        .order_by(TrustedContact.escalation_order.asc(), TrustedContact.is_primary.desc(), TrustedContact.id.asc())
         .all()
     )
 
@@ -300,6 +333,9 @@ def create_trusted_contact(db: Session, user_id: int, data: TrustedContactCreate
         preferred_channels=data.preferred_channels,
         notify_consent=data.notify_consent,
         is_primary=data.is_primary,
+        escalation_order=data.escalation_order,
+        availability_preferences=data.availability_preferences.strip() if data.availability_preferences else None,
+        is_available=data.is_available,
     )
     db.add(contact)
     db.commit()

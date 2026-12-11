@@ -12,6 +12,10 @@ export default function SafetySettings() {
     emergency_escalation_enabled: false,
     escalation_delay_minutes: 15,
     sos_test_mode_default: true,
+    safety_paused: false,
+    safety_pause_reason: "",
+    monitoring_enabled: true,
+    location_sharing_enabled: true,
   });
   const [emailStatus, setEmailStatus] = useState(null);
   const [testRecipient, setTestRecipient] = useState(user?.email || "");
@@ -55,6 +59,10 @@ export default function SafetySettings() {
           emergency_escalation_enabled: form.emergency_escalation_enabled,
           escalation_delay_minutes: Number(form.escalation_delay_minutes),
           sos_test_mode_default: form.sos_test_mode_default,
+          safety_paused: form.safety_paused,
+          safety_pause_reason: form.safety_pause_reason || null,
+          monitoring_enabled: form.monitoring_enabled,
+          location_sharing_enabled: form.location_sharing_enabled,
         }),
         emailStatus
           ? api.patch("/notifications/settings", {
@@ -189,6 +197,56 @@ export default function SafetySettings() {
                   "Default SOS Button to Safe Test Mode",
                   "SOS బటన్ డిఫాల్ట్‌గా సేఫ్ టెస్ట్ మోడ్‌లో ఉంచండి"
                 )}
+              </label>
+            </div>
+
+            <div className="form-group" style={{ flexDirection: "row", alignItems: "center", gap: "0.6rem" }}>
+              <input
+                id="ss-paused"
+                type="checkbox"
+                checked={Boolean(form.safety_paused)}
+                onChange={(e) => setForm({ ...form, safety_paused: e.target.checked })}
+              />
+              <label htmlFor="ss-paused" className="form-label" style={{ margin: 0 }}>
+                {t("Pause / Away Mode (skip check-in escalations while away; SOS stays active)", "పాజ్ / అవే మోడ్ (చెక్-ఇన్ ఆలస్యం అలర్ట్‌లు ఆపండి)")}
+              </label>
+            </div>
+
+            {form.safety_paused && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="ss-pause-reason">Pause / Away Reason (optional)</label>
+                <input
+                  id="ss-pause-reason"
+                  type="text"
+                  className="form-control"
+                  value={form.safety_pause_reason || ""}
+                  onChange={(e) => setForm({ ...form, safety_pause_reason: e.target.value })}
+                  placeholder="e.g., Visiting family until Sunday"
+                />
+              </div>
+            )}
+
+            <div className="form-group" style={{ flexDirection: "row", alignItems: "center", gap: "0.6rem" }}>
+              <input
+                id="ss-monitoring"
+                type="checkbox"
+                checked={form.monitoring_enabled ?? true}
+                onChange={(e) => setForm({ ...form, monitoring_enabled: e.target.checked })}
+              />
+              <label htmlFor="ss-monitoring" className="form-label" style={{ margin: 0 }}>
+                {t("Allow Check-in Monitoring (consent toggle — revoke anytime)", "చెక్-ఇన్ మానిటరింగ్ అనుమతి")}
+              </label>
+            </div>
+
+            <div className="form-group" style={{ flexDirection: "row", alignItems: "center", gap: "0.6rem" }}>
+              <input
+                id="ss-loc-share"
+                type="checkbox"
+                checked={form.location_sharing_enabled ?? true}
+                onChange={(e) => setForm({ ...form, location_sharing_enabled: e.target.checked })}
+              />
+              <label htmlFor="ss-loc-share" className="form-label" style={{ margin: 0 }}>
+                {t("Allow GPS Location Sharing during SOS (consent toggle)", "SOS సమయంలో GPS లొకేషన్ షేర్ చేయడానికి అనుమతి")}
               </label>
             </div>
 

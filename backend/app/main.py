@@ -27,6 +27,7 @@ from backend.app.routers import (
     auth,
     chat,
     dashboard,
+    family,
     household,
     medications,
     notifications,
@@ -34,6 +35,7 @@ from backend.app.routers import (
     routines,
     safety,
     social,
+    tasks,
     voice,
 )
 from backend.app.services.scheduler_service import shutdown_scheduler, start_scheduler
@@ -104,6 +106,8 @@ app.include_router(routines.router)
 app.include_router(household.router)
 app.include_router(safety.router)
 app.include_router(social.router)
+app.include_router(tasks.router)
+app.include_router(family.router)
 app.include_router(voice.router)
 app.include_router(notifications.router)
 

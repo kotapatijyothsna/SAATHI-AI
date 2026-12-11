@@ -22,6 +22,12 @@ export default function SettingsPage() {
     speech_rate: user?.profile?.speech_rate ?? 1.0,
     elderly_mode: user?.profile?.elderly_mode ?? false,
     low_literacy_mode: user?.profile?.low_literacy_mode ?? false,
+    home_address: user?.profile?.home_address || "",
+    preferred_hospital: user?.profile?.preferred_hospital || "",
+    emergency_medical_notes: user?.profile?.emergency_medical_notes || "",
+    share_address_in_emergency: user?.profile?.share_address_in_emergency ?? true,
+    share_medical_notes_in_emergency: user?.profile?.share_medical_notes_in_emergency ?? false,
+    share_daily_summary: user?.profile?.share_daily_summary ?? false,
   });
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -163,6 +169,43 @@ export default function SettingsPage() {
               />
             </div>
 
+            <div className="form-group">
+              <label className="form-label" htmlFor="set-addr">Home Address (for Emergency Card)</label>
+              <input
+                id="set-addr"
+                type="text"
+                className="form-control"
+                value={form.home_address}
+                onChange={(e) => setForm({ ...form, home_address: e.target.value })}
+                placeholder="Flat/House No, Street, Landmark, City"
+              />
+            </div>
+
+            <div className="grid-2" style={{ gap: "0.75rem" }}>
+              <div className="form-group">
+                <label className="form-label" htmlFor="set-hosp">Preferred Hospital</label>
+                <input
+                  id="set-hosp"
+                  type="text"
+                  className="form-control"
+                  value={form.preferred_hospital}
+                  onChange={(e) => setForm({ ...form, preferred_hospital: e.target.value })}
+                  placeholder="e.g., Apollo / AIIMS"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="set-med-notes">User-Entered Emergency Medical Notes</label>
+                <input
+                  id="set-med-notes"
+                  type="text"
+                  className="form-control"
+                  value={form.emergency_medical_notes}
+                  onChange={(e) => setForm({ ...form, emergency_medical_notes: e.target.value })}
+                  placeholder="e.g., Blood group O+, no penicillin"
+                />
+              </div>
+            </div>
+
             <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", marginBottom: "1rem" }}>
               <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.9rem" }}>
                 <input
@@ -203,6 +246,30 @@ export default function SettingsPage() {
                   onChange={(e) => setForm({ ...form, notifications_enabled: e.target.checked })}
                 />
                 <span>Enable in-app and email reminder & safety notifications</span>
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.9rem" }}>
+                <input
+                  type="checkbox"
+                  checked={form.share_address_in_emergency}
+                  onChange={(e) => setForm({ ...form, share_address_in_emergency: e.target.checked })}
+                />
+                <span>Show Home Address on Emergency Contact Card</span>
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.9rem" }}>
+                <input
+                  type="checkbox"
+                  checked={form.share_medical_notes_in_emergency}
+                  onChange={(e) => setForm({ ...form, share_medical_notes_in_emergency: e.target.checked })}
+                />
+                <span>Show User-Entered Medical Notes on Emergency Contact Card</span>
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.9rem" }}>
+                <input
+                  type="checkbox"
+                  checked={form.share_daily_summary}
+                  onChange={(e) => setForm({ ...form, share_daily_summary: e.target.checked })}
+                />
+                <span>Allow Consented Daily/Weekly Summaries for Family Circle</span>
               </label>
             </div>
 

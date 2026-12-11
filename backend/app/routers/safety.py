@@ -9,8 +9,10 @@ from backend.app.models.user import User, UserProfile
 from backend.app.schemas.safety import (
     AcknowledgeRequest,
     DeliveryStatusOut,
+    EmergencyCardOut,
     EmergencyEventOut,
     EmergencyTriggerRequest,
+    FalseAlarmReportRequest,
     LocationUpdateRequest,
     NearbyFacilitiesResponse,
     SafetyCheckinCreate,
@@ -149,6 +151,11 @@ def get_safety_settings(
         emergency_escalation_enabled=profile.emergency_escalation_enabled,
         escalation_delay_minutes=profile.escalation_delay_minutes,
         sos_test_mode_default=profile.sos_test_mode_default,
+        safety_paused=profile.safety_paused,
+        safety_paused_until=profile.safety_paused_until,
+        safety_pause_reason=profile.safety_pause_reason,
+        monitoring_enabled=profile.monitoring_enabled,
+        location_sharing_enabled=profile.location_sharing_enabled,
     )
 
 
@@ -163,12 +170,19 @@ def update_safety_settings(
         profile = UserProfile(user_id=current_user.id)
         db.add(profile)
 
-    if payload.emergency_escalation_enabled is not None:
-        profile.emergency_escalation_enabled = payload.emergency_escalation_enabled
-    if payload.escalation_delay_minutes is not None:
-        profile.escalation_delay_minutes = payload.escalation_delay_minutes
-    if payload.sos_test_mode_default is not None:
-        profile.sos_test_mode_default = payload.sos_test_mode_default
+    for field_name in (
+        "emergency_escalation_enabled",
+        "escalation_delay_minutes",
+        "sos_test_mode_default",
+        "safety_paused",
+        "safety_paused_until",
+        "safety_pause_reason",
+        "monitoring_enabled",
+        "location_sharing_enabled",
+    ):
+        val = getattr(payload, field_name)
+        if val is not None:
+            setattr(profile, field_name, val)
 
     db.commit()
     db.refresh(profile)
@@ -176,7 +190,20 @@ def update_safety_settings(
         emergency_escalation_enabled=profile.emergency_escalation_enabled,
         escalation_delay_minutes=profile.escalation_delay_minutes,
         sos_test_mode_default=profile.sos_test_mode_default,
+        safety_paused=profile.safety_paused,
+        safety_paused_until=profile.safety_paused_until,
+        safety_pause_reason=profile.safety_pause_reason,
+        monitoring_enabled=profile.monitoring_enabled,
+        location_sharing_enabled=profile.location_sharing_enabled,
     )
+
+
+@router.get("/emergency-card", response_model=EmergencyCardOut)
+def get_emergency_card(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return EmergencyService.get_emergency_card(db, current_user)
 
 
 @router.get("/sos", response_model=list[EmergencyEventOut])
@@ -268,6 +295,28 @@ def acknowledge_sos_alert(
     if not event:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Safety alert not found.")
     updated = EmergencyService.acknowledge_event(db, event, payload.acknowledged_by_name)
+    return EmergencyEventOut.model_validate(updated)
+
+
+@router.post("/sos/{event_id}/false-alarm", response_model=EmergencyEventOut)
+def report_false_alarm(
+    event_id: int,
+    payload: FalseAlarmReportRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    event = EmergencyService.get_event(db, current_user.id, event_id)
+    if not event:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Safety alert not found.")
+    updated = EmergencyService.report_false_alarm(
+        db=db,
+        owner_user=current_user,
+        actor_user=current_user,
+        actor_role="user",
+        event=event,
+        reason=payload.reason,
+        reported_by_name=payload.reported_by_name,
+    )
     return EmergencyEventOut.model_validate(updated)
 
 

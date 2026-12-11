@@ -26,7 +26,11 @@ def get_consented_contacts(
     )
     if selected_contact_ids:
         query = query.filter(TrustedContact.id.in_(selected_contact_ids))
-    return query.order_by(TrustedContact.is_primary.desc(), TrustedContact.id.asc()).all()
+    return query.order_by(
+        TrustedContact.escalation_order.asc(),
+        TrustedContact.is_primary.desc(),
+        TrustedContact.id.asc(),
+    ).all()
 
 
 def _channels_for_contact(contact: TrustedContact) -> list[str]:
@@ -123,6 +127,27 @@ def dispatch_to_consented_contacts(
                         detail=(
                             f"Simulated {ch.upper()} test alert prepared for {contact.name} "
                             f"({target_addr or f'no {ch} target set'}). Awaiting human acknowledgement."
+                        ),
+                        emergency_event_id=emergency_event.id if emergency_event else None,
+                        checkin_id=checkin_id,
+                        trusted_contact_id=contact.id,
+                    )
+                )
+                continue
+
+            if not contact.is_available and not is_test_mode:
+                deliveries.append(
+                    DeliveryStatusService.record_delivery(
+                        db=db,
+                        user_id=user_id,
+                        contact_name=contact.name,
+                        recipient_address=target_addr,
+                        channel=ch,
+                        delivery_state="queued",
+                        detail=(
+                            f"Queued for {contact.name} (currently marked unavailable"
+                            + (f"; availability: {contact.availability_preferences}" if contact.availability_preferences else "")
+                            + ")."
                         ),
                         emergency_event_id=emergency_event.id if emergency_event else None,
                         checkin_id=checkin_id,

@@ -108,6 +108,17 @@ def update_profile(
         "emergency_escalation_enabled",
         "escalation_delay_minutes",
         "sos_test_mode_default",
+        "home_address",
+        "preferred_hospital",
+        "emergency_medical_notes",
+        "share_address_in_emergency",
+        "share_medical_notes_in_emergency",
+        "monitoring_enabled",
+        "location_sharing_enabled",
+        "safety_paused",
+        "safety_paused_until",
+        "safety_pause_reason",
+        "share_daily_summary",
     )
     for field_name in profile_fields:
         val = getattr(payload, field_name)

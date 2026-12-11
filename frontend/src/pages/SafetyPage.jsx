@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Users,
 } from "lucide-react";
+import EmergencyInfoCard from "../components/EmergencyInfoCard";
 import SafetySettings from "../components/SafetySettings";
 import SOSButton from "../components/SOSButton";
 import { useAccessibility } from "../context/AccessibilityContext";
@@ -177,6 +178,18 @@ export default function SafetyPage() {
     }
   };
 
+  const handleReportFalseAlarm = async (eventId) => {
+    const reason = window.prompt("Please describe why this alert was a false alarm:");
+    if (!reason || !reason.trim()) return;
+    try {
+      await api.post(`/safety/sos/${eventId}/false-alarm`, { reason: reason.trim() });
+      setNotice("False alarm reported and recorded in audit log.");
+      loadData();
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not report false alarm.");
+    }
+  };
+
   const consentedCount = contacts.filter((c) => c.notify_consent).length;
 
   return (
@@ -217,6 +230,11 @@ export default function SafetyPage() {
             fetchNearbyFacilities(loc.latitude, loc.longitude, facilityCategory);
           }}
         />
+      </div>
+
+      {/* Emergency Contact Card with Approved Address, 112 & Consented Contacts */}
+      <div style={{ marginBottom: "1.25rem" }}>
+        <EmergencyInfoCard />
       </div>
 
       {/* Nearby Verified Emergency Facilities */}
@@ -470,7 +488,19 @@ export default function SafetyPage() {
                   <div style={{ display: "flex", justifyContent: "space-between", width: "100%", flexWrap: "wrap", gap: "0.4rem" }}>
                     <strong>{d.contact_name} ({d.channel.toUpperCase()})</strong>
                     <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                      <span className="badge badge-primary">Delivery: {d.delivery_state}</span>
+                      <span
+                        className={`badge ${
+                          d.delivery_state === "delivered"
+                            ? "badge-success"
+                            : d.delivery_state === "queued"
+                            ? "badge-neutral"
+                            : d.delivery_state === "simulated_test"
+                            ? "badge-warning"
+                            : "badge-danger"
+                        }`}
+                      >
+                        Delivery: {d.delivery_state}
+                      </span>
                       <span className={`badge ${d.acknowledged ? "badge-success" : "badge-warning"}`}>
                         {d.acknowledged ? "Human Acknowledged" : "Not Yet Acknowledged"}
                       </span>
@@ -491,6 +521,32 @@ export default function SafetyPage() {
                   )}
                 </div>
               ))}
+            </div>
+          )}
+
+          {sosEvents.length > 0 && (
+            <div style={{ marginTop: "1rem", borderTop: "1px solid var(--border)", paddingTop: "0.85rem" }}>
+              <h4 style={{ margin: "0 0 0.5rem", fontSize: "0.92rem" }}>Recent SOS Events & False-Alarm Reporting</h4>
+              <div className="item-list">
+                {sosEvents.slice(0, 5).map((ev) => (
+                  <div key={ev.id} className="item-row" style={{ flexWrap: "wrap" }}>
+                    <div style={{ fontSize: "0.84rem" }}>
+                      <strong>Alert #{ev.id}</strong> · {ev.status}
+                      {ev.is_test_mode ? " [TEST]" : ""}
+                      {ev.is_false_alarm ? ` (False Alarm: ${ev.false_alarm_reason})` : ""}
+                    </div>
+                    {!ev.is_false_alarm && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => handleReportFalseAlarm(ev.id)}
+                      >
+                        Report False Alarm
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

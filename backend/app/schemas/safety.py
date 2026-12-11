@@ -39,6 +39,9 @@ class TrustedContactCreate(BaseModel):
     preferred_channels: PreferredChannel = "email"
     notify_consent: bool = False
     is_primary: bool = False
+    escalation_order: int = Field(default=1, ge=1, le=20)
+    availability_preferences: Optional[str] = Field(default=None, max_length=255)
+    is_available: bool = True
 
 
 class TrustedContactUpdate(BaseModel):
@@ -49,6 +52,9 @@ class TrustedContactUpdate(BaseModel):
     preferred_channels: Optional[PreferredChannel] = None
     notify_consent: Optional[bool] = None
     is_primary: Optional[bool] = None
+    escalation_order: Optional[int] = Field(default=None, ge=1, le=20)
+    availability_preferences: Optional[str] = Field(default=None, max_length=255)
+    is_available: Optional[bool] = None
 
 
 class TrustedContactOut(BaseModel):
@@ -63,6 +69,9 @@ class TrustedContactOut(BaseModel):
     phone_verified: bool = False
     notify_consent: bool
     is_primary: bool
+    escalation_order: int = 1
+    availability_preferences: Optional[str] = None
+    is_available: bool = True
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -117,6 +126,9 @@ class EmergencyEventOut(BaseModel):
     location_accuracy_meters: Optional[float] = None
     maps_url: Optional[str] = None
     acknowledged_by_name: Optional[str] = None
+    is_false_alarm: bool = False
+    false_alarm_reason: Optional[str] = None
+    reported_by_name: Optional[str] = None
     triggered_at: datetime
     cancelled_at: Optional[datetime] = None
     acknowledged_at: Optional[datetime] = None
@@ -125,16 +137,46 @@ class EmergencyEventOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class FalseAlarmReportRequest(BaseModel):
+    reason: str = Field(..., min_length=2, max_length=500)
+    reported_by_name: Optional[str] = Field(default=None, max_length=150)
+
+
 class SafetySettingsOut(BaseModel):
     emergency_escalation_enabled: bool
     escalation_delay_minutes: int
     sos_test_mode_default: bool
+    safety_paused: bool = False
+    safety_paused_until: Optional[datetime] = None
+    safety_pause_reason: Optional[str] = None
+    monitoring_enabled: bool = True
+    location_sharing_enabled: bool = True
 
 
 class SafetySettingsUpdate(BaseModel):
     emergency_escalation_enabled: Optional[bool] = None
     escalation_delay_minutes: Optional[int] = Field(default=None, ge=1, le=240)
     sos_test_mode_default: Optional[bool] = None
+    safety_paused: Optional[bool] = None
+    safety_paused_until: Optional[datetime] = None
+    safety_pause_reason: Optional[str] = Field(default=None, max_length=255)
+    monitoring_enabled: Optional[bool] = None
+    location_sharing_enabled: Optional[bool] = None
+
+
+class EmergencyCardOut(BaseModel):
+    full_name: str
+    phone_number: Optional[str] = None
+    preferred_language: str = "en"
+    home_address: Optional[str] = None
+    preferred_hospital: Optional[str] = None
+    emergency_medical_notes: Optional[str] = None
+    share_address_in_emergency: bool = True
+    share_medical_notes_in_emergency: bool = False
+    national_emergency_number: str = "112"
+    ambulance_number: str = "108"
+    consented_contacts: list[TrustedContactOut] = []
+    disclaimer: str
 
 
 class NearbyFacilityOut(BaseModel):

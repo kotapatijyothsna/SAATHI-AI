@@ -38,6 +38,17 @@ class UserProfileOut(BaseModel):
     emergency_escalation_enabled: bool = False
     escalation_delay_minutes: int = 15
     sos_test_mode_default: bool = True
+    home_address: Optional[str] = None
+    preferred_hospital: Optional[str] = None
+    emergency_medical_notes: Optional[str] = None
+    share_address_in_emergency: bool = True
+    share_medical_notes_in_emergency: bool = False
+    monitoring_enabled: bool = True
+    location_sharing_enabled: bool = True
+    safety_paused: bool = False
+    safety_paused_until: Optional[datetime] = None
+    safety_pause_reason: Optional[str] = None
+    share_daily_summary: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -59,6 +70,17 @@ class UserProfileUpdate(BaseModel):
     emergency_escalation_enabled: Optional[bool] = None
     escalation_delay_minutes: Optional[int] = Field(default=None, ge=1, le=240)
     sos_test_mode_default: Optional[bool] = None
+    home_address: Optional[str] = Field(default=None, max_length=500)
+    preferred_hospital: Optional[str] = Field(default=None, max_length=200)
+    emergency_medical_notes: Optional[str] = Field(default=None, max_length=500)
+    share_address_in_emergency: Optional[bool] = None
+    share_medical_notes_in_emergency: Optional[bool] = None
+    monitoring_enabled: Optional[bool] = None
+    location_sharing_enabled: Optional[bool] = None
+    safety_paused: Optional[bool] = None
+    safety_paused_until: Optional[datetime] = None
+    safety_pause_reason: Optional[str] = Field(default=None, max_length=255)
+    share_daily_summary: Optional[bool] = None
 
 
 class UserOut(BaseModel):

@@ -85,6 +85,11 @@ export default function EmergencyContactCard({
             {contact.email ? ` · ${contact.email}` : ""}
             {contact.phone ? ` · Mobile: ${contact.phone}` : ""}
           </div>
+          <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginTop: "0.15rem" }}>
+            Escalation Priority: #{contact.escalation_order || 1}
+            {contact.availability_preferences ? ` · Availability: ${contact.availability_preferences}` : ""}
+            {contact.is_available === false ? " · (Currently Unavailable)" : ""}
+          </div>
         </div>
         <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
           {contact.is_primary && <span className="badge badge-primary">{t("Primary", "ప్రధానం")}</span>}

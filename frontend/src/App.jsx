@@ -16,6 +16,8 @@ import RoutinesPage from "./pages/RoutinesPage";
 import SafetyPage from "./pages/SafetyPage";
 import SettingsPage from "./pages/SettingsPage";
 import SocialPage from "./pages/SocialPage";
+import TasksPage from "./pages/TasksPage";
+import FamilyCirclePage from "./pages/FamilyCirclePage";
 import TrustedContactsPage from "./pages/TrustedContactsPage";
 import VoiceAssistantPage from "./pages/VoiceAssistantPage";
 
@@ -46,6 +48,8 @@ export default function App() {
               <Route path="/contacts" element={<TrustedContactsPage />} />
               <Route path="/household" element={<HouseholdPage />} />
               <Route path="/social" element={<SocialPage />} />
+              <Route path="/tasks" element={<TasksPage />} />
+              <Route path="/family" element={<FamilyCirclePage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/settings" element={<SettingsPage />} />
             </Route>

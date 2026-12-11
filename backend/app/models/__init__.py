@@ -1,5 +1,12 @@
 """Import all SQLAlchemy models so Base.metadata registers every table."""
 
+from backend.app.models.care_circle import (
+    AuditLog,
+    CareTask,
+    FamilyMember,
+    FamilyMessage,
+    FamilyPermission,
+)
 from backend.app.models.chat import ChatMessage
 from backend.app.models.companion import (
     DeliveryStatus,
@@ -40,4 +47,9 @@ __all__ = [
     "SOSAlert",
     "DeliveryStatus",
     "NotificationDeliveryStatus",
+    "FamilyMember",
+    "FamilyPermission",
+    "CareTask",
+    "FamilyMessage",
+    "AuditLog",
 ]

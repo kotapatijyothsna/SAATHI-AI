@@ -31,6 +31,8 @@ def handle_missed_checkin_escalation(checkin_id: int) -> None:
         user = db.query(User).filter(User.id == checkin.user_id).first()
         if not user or not user.profile or not user.profile.emergency_escalation_enabled:
             return
+        if not user.profile.monitoring_enabled or user.profile.safety_paused:
+            return
 
         # Prevent duplicate escalation for the same check-in
         marker = f"[checkin:{checkin.id}]"

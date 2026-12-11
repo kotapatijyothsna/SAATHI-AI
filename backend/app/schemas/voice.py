@@ -1,10 +1,10 @@
 """Voice transcription and dedicated Voice Agent Pydantic schemas."""
 
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from backend.app.schemas.chat import ChatResponseOut
+from backend.app.schemas.chat import ChatActionOut, ChatResponseOut, ProposedActionItem
 
 
 class VoiceTranscribeOut(BaseModel):
@@ -33,8 +33,17 @@ class VoiceAssistOut(BaseModel):
     reply: str
     response_language: Literal["en", "te"] = "en"
     ai_configured: bool = True
+    pending_confirmation: bool = False
+    proposed_actions: list[ProposedActionItem] = Field(default_factory=list)
+    executed_actions: list[ChatActionOut] = Field(default_factory=list)
     latency_ms: Optional[int] = None
     error: Optional[str] = None
+
+
+class VoiceConfirmRequest(BaseModel):
+    original_transcript: str = Field(..., min_length=1, max_length=4000)
+    response_language: Literal["en", "te"] = "en"
+    actions: list[ProposedActionItem] = Field(default_factory=list)
 
 
 class VoiceChatOut(BaseModel):

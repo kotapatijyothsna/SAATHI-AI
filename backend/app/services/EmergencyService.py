@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.models.companion import EmergencyEvent
 from backend.app.models.user import User
-from backend.app.services import DeliveryStatusService, EmergencyEscalationService
+from backend.app.services import DeliveryStatusService, EmergencyEscalationService, audit_service
 from backend.app.services.notification_service import create_notification
 
 
@@ -77,7 +77,11 @@ def trigger_sos(
             ),
         )
 
-    maps_url = build_maps_url(latitude, longitude)
+    location_allowed = user.profile.location_sharing_enabled if user.profile else True
+    eff_lat = latitude if location_allowed else None
+    eff_lon = longitude if location_allowed else None
+    eff_acc = location_accuracy_meters if location_allowed else None
+    maps_url = build_maps_url(eff_lat, eff_lon)
 
     event = EmergencyEvent(
         user_id=user.id,
@@ -85,9 +89,9 @@ def trigger_sos(
         status="test" if effective_test_mode else "active",
         is_test_mode=effective_test_mode,
         notes=notes.strip() if notes else None,
-        latitude=latitude,
-        longitude=longitude,
-        location_accuracy_meters=location_accuracy_meters,
+        latitude=eff_lat,
+        longitude=eff_lon,
+        location_accuracy_meters=eff_acc,
         maps_url=maps_url,
         selected_contact_ids_json=json.dumps(selected_contact_ids) if selected_contact_ids else None,
     )
@@ -100,7 +104,11 @@ def trigger_sos(
         if effective_test_mode
         else f"SAATHI AI SOS Alert — {user.full_name}"
     )
-    loc_line = f"Location: {maps_url}. " if maps_url else "Location unavailable. "
+    loc_line = (
+        f"Location: {maps_url}. "
+        if maps_url
+        else ("Location sharing disabled by user consent. " if not location_allowed else "Location unavailable. ")
+    )
     msg = (
         f"{user.full_name} has requested assistance. {loc_line}"
         + (f"Note: {event.notes}. " if event.notes else "")
@@ -119,9 +127,20 @@ def trigger_sos(
         is_test_mode=effective_test_mode,
         emergency_event=event,
         selected_contact_ids=selected_contact_ids,
-        latitude=latitude,
-        longitude=longitude,
+        latitude=eff_lat,
+        longitude=eff_lon,
         maps_url=maps_url,
+    )
+    audit_service.record_audit(
+        db=db,
+        owner_user_id=user.id,
+        actor_user_id=user.id,
+        actor_name=user.full_name,
+        actor_role="user",
+        action="requested",
+        object_type="sos_event",
+        object_id=event.id,
+        reason="Triggered SOS button" + (" (test mode)" if effective_test_mode else ""),
     )
     db.refresh(event)
     return event
@@ -160,7 +179,85 @@ def cancel_sos(db: Session, user: User, event: EmergencyEvent) -> EmergencyEvent
         notification_type="safety",
         is_test=event.is_test_mode,
     )
+    audit_service.record_audit(
+        db=db,
+        owner_user_id=user.id,
+        actor_user_id=user.id,
+        actor_name=user.full_name,
+        actor_role="user",
+        action="cancelled",
+        object_type="sos_event",
+        object_id=event.id,
+        reason="Cancelled SOS alert (I am okay)",
+    )
     return event
+
+
+def report_false_alarm(
+    db: Session,
+    owner_user: User,
+    actor_user: User,
+    actor_role: str,
+    event: EmergencyEvent,
+    reason: str,
+    reported_by_name: Optional[str] = None,
+) -> EmergencyEvent:
+    reporter = (reported_by_name or actor_user.full_name).strip()
+    event.is_false_alarm = True
+    event.false_alarm_reason = reason.strip()
+    event.reported_by_name = reporter
+    event.status = "cancelled"
+    if not event.cancelled_at:
+        event.cancelled_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(event)
+
+    create_notification(
+        db=db,
+        user_id=owner_user.id,
+        title="False Alarm Reported",
+        message=f"Alert #{event.id} marked as false alarm by {reporter}: {event.false_alarm_reason}",
+        notification_type="safety",
+        is_test=event.is_test_mode,
+    )
+    audit_service.record_audit(
+        db=db,
+        owner_user_id=owner_user.id,
+        actor_user_id=actor_user.id,
+        actor_name=reporter,
+        actor_role=actor_role,
+        action="false_alarm_reported",
+        object_type="sos_event",
+        object_id=event.id,
+        reason=event.false_alarm_reason,
+    )
+    return event
+
+
+def get_emergency_card(db: Session, user: User) -> dict:
+    from backend.app.services.safety_service import list_trusted_contacts
+
+    profile = user.profile
+    contacts = [c for c in list_trusted_contacts(db, user.id) if c.notify_consent]
+    share_addr = bool(profile.share_address_in_emergency) if profile else True
+    share_med = bool(profile.share_medical_notes_in_emergency) if profile else False
+    return {
+        "full_name": user.full_name,
+        "phone_number": profile.phone_number if profile else None,
+        "preferred_language": profile.preferred_language if profile else "en",
+        "home_address": profile.home_address if (profile and share_addr) else None,
+        "preferred_hospital": profile.preferred_hospital if profile else None,
+        "emergency_medical_notes": profile.emergency_medical_notes if (profile and share_med) else None,
+        "share_address_in_emergency": share_addr,
+        "share_medical_notes_in_emergency": share_med,
+        "national_emergency_number": "112",
+        "ambulance_number": "108",
+        "consented_contacts": contacts,
+        "disclaimer": (
+            "In India, call 112 (National Emergency) or 108 (Ambulance) directly in a life-threatening emergency. "
+            "Fields hidden unless explicitly approved by the user."
+        ),
+    }
 
 
 def acknowledge_event(
@@ -177,5 +274,16 @@ def acknowledge_event(
         if not delivery.acknowledged:
             DeliveryStatusService.mark_acknowledged(db, delivery)
 
+    audit_service.record_audit(
+        db=db,
+        owner_user_id=event.user_id,
+        actor_user_id=None,
+        actor_name=event.acknowledged_by_name,
+        actor_role="family",
+        action="acknowledged",
+        object_type="sos_event",
+        object_id=event.id,
+        reason="Human contact acknowledged SOS alert",
+    )
     db.refresh(event)
     return event
