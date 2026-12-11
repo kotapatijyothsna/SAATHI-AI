@@ -192,7 +192,7 @@ export default function FamilyCirclePage() {
           </h1>
           <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.92rem" }}>
             {t(
-              "Invite-based family circle with role-based permissions, consented daily/weekly summaries, messaging, and full task audit logs.",
+              "Invite-based family circle with role-based permissions, daily/weekly summaries you choose to share, messaging, and full task audit logs.",
               "పాత్ర ఆధారిత అనుమతులతో కుటుంబ సభ్యులను ఆహ్వానించండి, సారాంశాలను షేర్ చేయండి మరియు ఆడిట్ లాగ్ చూడండి."
             )}
           </p>
@@ -206,7 +206,7 @@ export default function FamilyCirclePage() {
             <MessageSquare size={14} /> <span>Summaries & Messages</span>
           </button>
           <button type="button" className={`btn btn-sm ${tab === "caregiver" ? "btn-primary" : "btn-secondary"}`} onClick={() => setTab("caregiver")}>
-            <ClipboardCheck size={14} /> <span>Caregiver Portal ({linkedElders.length})</span>
+            <ClipboardCheck size={14} /> <span>People I Help ({linkedElders.length})</span>
           </button>
           <button type="button" className={`btn btn-sm ${tab === "audit" ? "btn-primary" : "btn-secondary"}`} onClick={() => setTab("audit")}>
             <History size={14} /> <span>Audit Log ({auditLogs.length})</span>
@@ -253,7 +253,7 @@ export default function FamilyCirclePage() {
 
               <div className="grid-2" style={{ gap: "0.75rem" }}>
                 <div className="form-group">
-                  <label className="form-label" htmlFor="fm-order">Escalation Priority (1 = First)</label>
+                  <label className="form-label" htmlFor="fm-order">Contact Order (1 = First)</label>
                   <input id="fm-order" type="number" min={1} max={20} className="form-control" value={inviteForm.escalation_order} onChange={(e) => setInviteForm({ ...inviteForm, escalation_order: Number(e.target.value) })} />
                 </div>
                 <div className="form-group">
@@ -263,7 +263,7 @@ export default function FamilyCirclePage() {
               </div>
 
               <div className="form-group">
-                <span className="form-label">Consented Data Scopes</span>
+                <span className="form-label">What they can see</span>
                 <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap" }}>
                   {ALL_SCOPES.map((sc) => (
                     <label key={sc} style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontSize: "0.86rem" }}>
@@ -348,7 +348,7 @@ export default function FamilyCirclePage() {
         <div className="grid-2" style={{ alignItems: "start" }}>
           <div className="card">
             <div className="card-header">
-              <h3 className="card-title">Consented {summaryPeriod === "weekly" ? "Weekly" : "Daily"} Summary</h3>
+              <h3 className="card-title">Shared {summaryPeriod === "weekly" ? "Weekly" : "Daily"} Summary</h3>
               <select
                 aria-label="Summary period"
                 className="form-control"
@@ -373,7 +373,7 @@ export default function FamilyCirclePage() {
                 )}
                 {summary.medications_summary && (
                   <div className="item-row">
-                    <span>Active Medication Notes</span>
+                    <span>Medicines</span>
                     <strong>{summary.medications_summary.active_notes} ({summary.medications_summary.names.join(", ") || "none"})</strong>
                   </div>
                 )}
@@ -449,7 +449,7 @@ export default function FamilyCirclePage() {
               <button type="submit" className="btn btn-teal">Join Circle</button>
             </form>
 
-            <h4 style={{ margin: "0 0 0.5rem" }}>Older Adults You Support</h4>
+            <h4 style={{ margin: "0 0 0.5rem" }}>People You Help</h4>
             {linkedElders.length === 0 ? (
               <p style={{ color: "var(--text-muted)", margin: 0 }}>No accepted family links yet.</p>
             ) : (
@@ -477,10 +477,10 @@ export default function FamilyCirclePage() {
 
           <div className="card">
             <h3 className="card-title" style={{ marginBottom: "0.75rem" }}>
-              {selectedElderId ? "Caregiver Shared Task Board" : "Select an older adult to view consented tasks"}
+              {selectedElderId ? "Shared Task Board" : "Select a person to see shared tasks"}
             </h3>
             {elderTasks.length === 0 ? (
-              <p style={{ color: "var(--text-muted)", margin: 0 }}>No consented tasks visible.</p>
+              <p style={{ color: "var(--text-muted)", margin: 0 }}>No shared tasks yet.</p>
             ) : (
               <div className="item-list">
                 {elderTasks.map((tk) => (

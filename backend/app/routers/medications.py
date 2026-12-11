@@ -72,7 +72,7 @@ def create_medication(
     med = medication_service.create_medication(db, current_user, payload)
     return _to_med_out(
         med,
-        safety_notice="Stored strictly as entered. SAATHI AI does not prescribe or calculate medication doses.",
+        safety_notice="Saved exactly as you entered it. SAATHI AI does not give medical advice.",
     )
 
 
@@ -85,7 +85,7 @@ def update_medication(
 ):
     med = medication_service.get_medication(db, current_user.id, medication_id)
     if not med:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Medication not found.")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Medicine not found.")
     updated, notice = medication_service.update_medication(db, current_user, med, payload)
     return _to_med_out(updated, safety_notice=notice)
 
@@ -98,7 +98,7 @@ def delete_medication(
 ):
     med = medication_service.get_medication(db, current_user.id, medication_id)
     if not med:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Medication not found.")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Medicine not found.")
     medication_service.delete_medication(db, med)
 
 
@@ -129,5 +129,5 @@ def complete_medication_reminder(
 ):
     updated = medication_service.complete_medication_reminder(db, current_user, reminder_id)
     if not updated:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Medication reminder not found.")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Medicine reminder not found.")
     return _to_rem_out(updated)

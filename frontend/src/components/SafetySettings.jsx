@@ -105,7 +105,7 @@ export default function SafetySettings() {
       <div className="card-header" style={{ flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <Shield size={18} color="var(--primary)" />
-          <h3 className="card-title">{t("Email & Safety Escalation Settings", "ఇమెయిల్ & సేఫ్టీ సెట్టింగ్స్")}</h3>
+          <h3 className="card-title">{t("Email & Safety Alert Settings", "ఇమెయిల్ & సేఫ్టీ సెట్టింగ్స్")}</h3>
         </div>
         {emailStatus && (
           <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
@@ -164,7 +164,7 @@ export default function SafetySettings() {
               />
               <label htmlFor="ss-escalation" className="form-label" style={{ margin: 0 }}>
                 {t(
-                  "Email consented trusted contacts if a missed check-in remains unconfirmed",
+                  "Email my contacts (with alerts on) if I miss a check-in",
                   "చెక్-ఇన్ మిస్ అయిన తర్వాత అనుమతించిన వ్యక్తులకు ఇమెయిల్ పంపండి"
                 )}
               </label>
@@ -208,7 +208,7 @@ export default function SafetySettings() {
                 onChange={(e) => setForm({ ...form, safety_paused: e.target.checked })}
               />
               <label htmlFor="ss-paused" className="form-label" style={{ margin: 0 }}>
-                {t("Pause / Away Mode (skip check-in escalations while away; SOS stays active)", "పాజ్ / అవే మోడ్ (చెక్-ఇన్ ఆలస్యం అలర్ట్‌లు ఆపండి)")}
+                {t("Pause / Away Mode (skip check-in alerts while away; SOS stays active)", "పాజ్ / అవే మోడ్ (చెక్-ఇన్ ఆలస్యం అలర్ట్‌లు ఆపండి)")}
               </label>
             </div>
 
@@ -234,7 +234,7 @@ export default function SafetySettings() {
                 onChange={(e) => setForm({ ...form, monitoring_enabled: e.target.checked })}
               />
               <label htmlFor="ss-monitoring" className="form-label" style={{ margin: 0 }}>
-                {t("Allow Check-in Monitoring (consent toggle — revoke anytime)", "చెక్-ఇన్ మానిటరింగ్ అనుమతి")}
+                {t("Allow check-ins (you can turn this off anytime)", "చెక్-ఇన్ మానిటరింగ్ అనుమతి")}
               </label>
             </div>
 

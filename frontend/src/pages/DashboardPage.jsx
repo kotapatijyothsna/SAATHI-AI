@@ -606,14 +606,14 @@ export default function DashboardPage() {
             {/* Upcoming Medications */}
             <div className="card">
               <div className="card-header">
-                <h3 className="card-title">Upcoming Medications ({summary.upcoming_medications?.length || 0})</h3>
+                <h3 className="card-title">Upcoming Medicines ({summary.upcoming_medications?.length || 0})</h3>
                 <Link to="/medications" className="btn btn-ghost btn-sm">
-                  Open Medications
+                  Open Medicines
                 </Link>
               </div>
               {!summary.upcoming_medications || summary.upcoming_medications.length === 0 ? (
                 <p style={{ color: "var(--text-muted)", fontSize: "0.9rem", margin: 0 }}>
-                  No pending medication doses right now.
+                  No medicine reminders right now.
                 </p>
               ) : (
                 <div className="item-list">

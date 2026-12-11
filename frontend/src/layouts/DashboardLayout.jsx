@@ -32,7 +32,7 @@ const FULL_NAV_ITEMS = [
   { to: "/dashboard", labelEn: "Dashboard", labelTe: "హోమ్", icon: LayoutDashboard, essential: true },
   { to: "/chat", labelEn: "AI Companion", labelTe: "AI సహాయకుడు", icon: MessageSquare, essential: true },
   { to: "/voice", labelEn: "Voice Assistant", labelTe: "వాయిస్ సహాయం", icon: Mic, essential: true },
-  { to: "/medications", labelEn: "Medication Notes", labelTe: "మందుల నోట్స్", icon: Pill, essential: true },
+  { to: "/medications", labelEn: "My Medicines", labelTe: "మందుల నోట్స్", icon: Pill, essential: true },
   { to: "/journeys", labelEn: "Care Journeys", labelTe: "కేర్ ప్రయాణాలు", icon: RouteIcon, essential: true },
   { to: "/tasks", labelEn: "Care Tasks & Visits", labelTe: "కేర్ పనులు & ఆసుపత్రి", icon: ClipboardList, essential: true },
   { to: "/safety", labelEn: "SOS Emergency", labelTe: "SOS అత్యవసరం", icon: ShieldAlert, essential: true },
@@ -221,9 +221,9 @@ export default function DashboardLayout() {
               className={`btn btn-sm ${elderlyMode ? "btn-primary" : "btn-secondary"}`}
               onClick={() => updateAccessibility({ elderly_mode: !elderlyMode })}
               aria-pressed={elderlyMode}
-              aria-label="Toggle Elderly-Friendly Dashboard"
+              aria-label="Toggle Easy Mode"
             >
-              <span>{t(elderlyMode ? "Elderly Mode: On" : "Elderly Mode", elderlyMode ? "పెద్దల మోడ్: ఆన్" : "పెద్దల మోడ్")}</span>
+              <span>{t(elderlyMode ? "Easy Mode: On" : "Easy Mode", elderlyMode ? "సులభ మోడ్: ఆన్" : "సులభ మోడ్")}</span>
             </button>
 
             <button

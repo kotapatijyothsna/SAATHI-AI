@@ -121,7 +121,7 @@ export default function RegisterPage() {
                 <option value="Living independently">Living independently</option>
                 <option value="Student away from home">Student away from home</option>
                 <option value="Working professional">Working professional</option>
-                <option value="Senior living independently">Senior living independently</option>
+                <option value="Senior living independently">Living on my own</option>
               </select>
             </div>
           </div>

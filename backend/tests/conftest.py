@@ -5,7 +5,9 @@ import sys
 from pathlib import Path
 
 os.environ["RATE_LIMIT_ENABLED"] = "false"
-os.environ["JOURNEY_LLM_ENABLED"] = "false"  # deterministic rule-based intent parsing in tests
+os.environ["JOURNEY_LLM_ENABLED"] = "false"
+os.environ["SMTP_USER"] = ""  # never send real email from tests, even if backend/.env has SMTP set
+os.environ["SMTP_PASSWORD"] = ""  # deterministic rule-based intent parsing in tests
 
 import pytest
 from fastapi.testclient import TestClient

@@ -217,7 +217,7 @@ export default function SafetyPage() {
         </div>
         <Link to="/contacts" className="btn btn-secondary btn-sm">
           <Users size={15} />
-          <span>Trusted Contacts ({contacts.length}, {consentedCount} consented)</span>
+          <span>Trusted Contacts ({contacts.length}, {consentedCount} with alerts on)</span>
         </Link>
       </div>
 
@@ -502,7 +502,7 @@ export default function SafetyPage() {
                         Delivery: {d.delivery_state}
                       </span>
                       <span className={`badge ${d.acknowledged ? "badge-success" : "badge-warning"}`}>
-                        {d.acknowledged ? "Human Acknowledged" : "Not Yet Acknowledged"}
+                        {d.acknowledged ? "Seen by contact" : "Not seen yet"}
                       </span>
                     </div>
                   </div>
@@ -516,7 +516,7 @@ export default function SafetyPage() {
                       onClick={() => handleAcknowledgeDelivery(d.id)}
                     >
                       <CheckCircle2 size={14} />
-                      <span>Mark Human Acknowledged</span>
+                      <span>Mark as seen by contact</span>
                     </button>
                   )}
                 </div>

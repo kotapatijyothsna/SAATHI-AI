@@ -69,11 +69,15 @@ def get_email_status(
     ]
     return EmailStatusResponse(
         email_configured=settings.is_email_configured(),
-        email_provider="resend",
+        email_provider=settings.email_provider(),
         whatsapp_configured=settings.is_whatsapp_configured(),
-        sender_email=(settings.EMAIL_FROM or "").strip() or None,
-        sender_domain_mode=domain_mode,
-        sender_notice=sender_notice,
+        sender_email=(settings.SMTP_USER.strip() if settings.is_smtp_configured() else (settings.EMAIL_FROM or "").strip()) or None,
+        sender_domain_mode="smtp" if settings.is_smtp_configured() else domain_mode,
+        sender_notice=(
+            f"Sending through {settings.SMTP_HOST} as {settings.SMTP_USER.strip()}."
+            if settings.is_smtp_configured()
+            else sender_notice
+        ),
         notifications_enabled=bool(
             current_user.profile.notifications_enabled if current_user.profile else True
         ),

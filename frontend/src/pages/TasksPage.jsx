@@ -54,7 +54,7 @@ export default function TasksPage() {
     due_at: "",
     location_name: "",
     location_address: "",
-    documents_text: "ID proof, previous prescriptions, lab reports",
+    documents_text: "ID proof, old reports, any papers you need",
     transport_plan: "",
     contact_details: "",
     questions_text: "Ask about follow-up date and diet precautions",
@@ -284,7 +284,7 @@ export default function TasksPage() {
                 required
                 value={form.title}
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
-                placeholder="e.g., Cardiology Checkup at Apollo"
+                placeholder="e.g., Check-up at Apollo Hospital"
               />
             </div>
 
@@ -300,7 +300,7 @@ export default function TasksPage() {
                   <option value="appointment">Appointment</option>
                   <option value="follow_up">Follow-up Visit</option>
                   <option value="transport">Transport</option>
-                  <option value="medication">Medication Refill</option>
+                  <option value="medication">Medicine Refill</option>
                   <option value="household">Household Support</option>
                   <option value="general">General</option>
                 </select>
@@ -384,7 +384,7 @@ export default function TasksPage() {
             </div>
 
             <div className="form-group">
-              <label className="form-label" htmlFor="ct-questions">Questions for Clinician (one per line)</label>
+              <label className="form-label" htmlFor="ct-questions">Questions to Ask (one per line)</label>
               <textarea
                 id="ct-questions"
                 rows={2}
@@ -581,7 +581,7 @@ export default function TasksPage() {
                     </div>
                     {task.checklist.clinician_questions?.length > 0 && (
                       <div style={{ marginTop: "0.35rem", color: "var(--text-secondary)" }}>
-                        <strong>Questions for clinician:</strong> {task.checklist.clinician_questions.join(" | ")}
+                        <strong>Questions to ask:</strong> {task.checklist.clinician_questions.join(" | ")}
                       </div>
                     )}
                   </div>

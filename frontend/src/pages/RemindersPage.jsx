@@ -130,8 +130,8 @@ export default function RemindersPage() {
       <div className="alert alert-info">
         <Info size={18} style={{ flexShrink: 0, marginTop: "2px" }} />
         <div>
-          <strong>Health Safety Note:</strong> Medication reminders follow only the schedule and
-          instructions you enter. SAATHI AI never diagnoses conditions or changes dosages.
+          <strong>Note:</strong> Medicine reminders follow only the times and notes
+          you enter. SAATHI AI does not give medical advice.
         </div>
       </div>
 
@@ -152,7 +152,7 @@ export default function RemindersPage() {
                 required
                 value={form.title}
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
-                placeholder="e.g., Take Vitamin D (per prescription)"
+                placeholder="e.g., Take Vitamin D tablet"
               />
             </div>
 
@@ -166,7 +166,7 @@ export default function RemindersPage() {
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
                 >
                   <option value="general">General</option>
-                  <option value="medication">Medication</option>
+                  <option value="medication">Medicine</option>
                   <option value="appointment">Appointment</option>
                   <option value="water">Water</option>
                 </select>

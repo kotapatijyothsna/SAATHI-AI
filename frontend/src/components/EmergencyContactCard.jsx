@@ -86,7 +86,7 @@ export default function EmergencyContactCard({
             {contact.phone ? ` · Mobile: ${contact.phone}` : ""}
           </div>
           <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginTop: "0.15rem" }}>
-            Escalation Priority: #{contact.escalation_order || 1}
+            Contact order: #{contact.escalation_order || 1}
             {contact.availability_preferences ? ` · Availability: ${contact.availability_preferences}` : ""}
             {contact.is_available === false ? " · (Currently Unavailable)" : ""}
           </div>
@@ -130,8 +130,8 @@ export default function EmergencyContactCard({
             <CheckCircle2 size={12} />
             <span>
               {latestDelivery.acknowledged
-                ? t("Human Acknowledged", "వ్యక్తి ధృవీకరించారు")
-                : t("Not Yet Acknowledged", "ఇంకా ధృవీకరించలేదు")}
+                ? t("Seen by contact", "వ్యక్తి చూశారు")
+                : t("Not seen yet", "ఇంకా చూడలేదు")}
             </span>
           </span>
         </div>

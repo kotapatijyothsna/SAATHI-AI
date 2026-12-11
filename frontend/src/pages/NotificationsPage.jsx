@@ -93,7 +93,7 @@ export default function NotificationsPage() {
         </h1>
         <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.92rem" }}>
           {t(
-            "Configure alert sounds, volume, and review all reminder, medication, meeting, and SOS delivery updates.",
+            "Configure alert sounds, volume, and review all reminder, medicine, meeting, and SOS delivery updates.",
             "అలర్ట్ సౌండ్, వాల్యూమ్ మార్చుకోండి మరియు అన్ని రిమైండర్ నోటిఫికేషన్లను చూడండి."
           )}
         </p>
@@ -120,7 +120,7 @@ export default function NotificationsPage() {
               onChange={(e) => handleSavePrefs({ sound_enabled: e.target.checked })}
             />
             <label htmlFor="np-sound" className="form-label" style={{ margin: 0 }}>
-              Play chime sound for medications, routines, meetings, check-ins, and SOS alerts
+              Play chime sound for medicines, routines, meetings, check-ins, and SOS alerts
             </label>
           </div>
 

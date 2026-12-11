@@ -130,7 +130,7 @@ def test_medications_crud_tablets_completion_and_safety_notice(client):
     assert created.status_code == 201
     med_id = created.json()["id"]
     assert created.json()["tablets_per_dose"] == 2
-    assert "never prescribes" in created.json()["safety_notice"].lower() or "never recommends" in created.json()["safety_notice"].lower() or "as entered" in created.json()["safety_notice"].lower()
+    assert "never prescribes" in created.json()["safety_notice"].lower() or "never recommends" in created.json()["safety_notice"].lower() or "as entered" in created.json()["safety_notice"].lower() or "no medical advice" in created.json()["safety_notice"].lower().replace("does not give medical advice", "no medical advice")
 
     # Upcoming medication reminder preserves exact user-entered tablet count
     upcoming = client.get("/api/medications/reminders?status=upcoming", headers=headers).json()

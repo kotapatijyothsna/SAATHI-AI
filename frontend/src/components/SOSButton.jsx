@@ -32,6 +32,8 @@ export default function SOSButton({ onEventCreated, onLocationFound, compact = f
   const { t } = useAccessibility();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [contacts, setContacts] = useState([]);
+  const [alertsOffContacts, setAlertsOffContacts] = useState([]);
+  const [emailStatus, setEmailStatus] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
   const [testMode, setTestMode] = useState(true);
   const [notes, setNotes] = useState("");
@@ -40,17 +42,34 @@ export default function SOSButton({ onEventCreated, onLocationFound, compact = f
   const [activeEvent, setActiveEvent] = useState(null);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (!confirmOpen) return;
+  const loadContacts = () =>
     api
       .get("/safety/contacts")
       .then(({ data }) => {
         const consented = data.filter((c) => c.notify_consent);
         setContacts(consented);
+        setAlertsOffContacts(data.filter((c) => !c.notify_consent));
         setSelectedIds(consented.map((c) => c.id));
       })
       .catch(() => {});
+
+  useEffect(() => {
+    if (!confirmOpen) return;
+    loadContacts();
+    api
+      .get("/notifications/email-status")
+      .then(({ data }) => setEmailStatus(data))
+      .catch(() => setEmailStatus(null));
   }, [confirmOpen]);
+
+  const turnOnAlerts = async (contact) => {
+    try {
+      await api.put(`/safety/contacts/${contact.id}`, { notify_consent: true });
+      loadContacts();
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not turn on alerts for this contact.");
+    }
+  };
 
   const toggleContact = (id) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -171,14 +190,14 @@ export default function SOSButton({ onEventCreated, onLocationFound, compact = f
           </div>
           <p style={{ margin: "0 0 0.75rem", fontSize: "0.9rem" }}>
             {t(
-              "After confirming, SAATHI AI requests your browser GPS location and notifies only the consented trusted contacts selected below (Email / WhatsApp Cloud API). Emergency services are NOT called automatically.",
+              "After you confirm, SAATHI gets your location and emails the people you pick below with a map link. It does NOT call 112 for you.",
               "నిర్ధారించిన తర్వాత GPS లొకేషన్ తీసుకుని మీరు ఎంచుకున్న నమ్మకమైన వ్యక్తులకు Email / WhatsApp పంపబడుతుంది."
             )}
           </p>
 
           {contacts.length > 0 ? (
             <div className="form-group">
-              <span className="form-label">Select Consented Trusted Contacts</span>
+              <span className="form-label">{t("Who should get this alert?", "ఈ అలర్ట్ ఎవరికి వెళ్ళాలి?")}</span>
               <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
                 {contacts.map((c) => (
                   <label key={c.id} style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.88rem" }}>
@@ -197,8 +216,38 @@ export default function SOSButton({ onEventCreated, onLocationFound, compact = f
             </div>
           ) : (
             <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)", marginBottom: "0.75rem" }}>
-              No consented contacts configured yet (in-app alert will be logged).
+              {t(
+                "No contact has alerts turned on, so nobody will be emailed. Only an in-app alert will be saved.",
+                "ఎవరికీ అలర్ట్ ఆన్ లేదు, కాబట్టి ఎవరికీ ఇమెయిల్ వెళ్ళదు."
+              )}
             </p>
+          )}
+
+          {alertsOffContacts.length > 0 && (
+            <div className="alert alert-warning" style={{ fontSize: "0.88rem" }}>
+              <strong>{t("Alerts are off for:", "వీరికి అలర్ట్ ఆఫ్‌లో ఉంది:")}</strong>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", marginTop: "0.35rem" }}>
+                {alertsOffContacts.map((c) => (
+                  <div key={c.id} style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <span>
+                      {c.name} ({c.email || c.phone || "no email"})
+                    </span>
+                    <button type="button" className="btn btn-teal btn-sm" onClick={() => turnOnAlerts(c)}>
+                      {t("Turn on alerts", "అలర్ట్ ఆన్ చేయండి")}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {emailStatus && !emailStatus.email_configured && (
+            <div className="alert alert-warning" style={{ fontSize: "0.88rem" }}>
+              {t(
+                "Email sending is not set up on the server yet, so emails will fail. Add SMTP_USER and SMTP_PASSWORD (Gmail App Password) to backend/.env and restart the backend.",
+                "సర్వర్‌లో ఇమెయిల్ ఇంకా సెటప్ కాలేదు. backend/.env లో SMTP_USER, SMTP_PASSWORD జోడించండి."
+              )}
+            </div>
           )}
 
           <div className="form-group">
@@ -223,7 +272,7 @@ export default function SOSButton({ onEventCreated, onLocationFound, compact = f
               onChange={(e) => setTestMode(e.target.checked)}
             />
             <label htmlFor="sos-test-toggle" className="form-label" style={{ margin: 0 }}>
-              {t("Safe Test Mode (simulated drill only)", "సేఫ్ టెస్ట్ మోడ్ (ప్రాక్టీస్ మాత్రమే)")}
+              {t("Practice mode (contacts get an email clearly marked TEST)", "ప్రాక్టీస్ మోడ్ (ఇమెయిల్ TEST అని ఉంటుంది)")}
             </label>
           </div>
 
@@ -283,7 +332,7 @@ export default function SOSButton({ onEventCreated, onLocationFound, compact = f
                     disabled={submitting}
                   >
                     <CheckCircle2 size={14} />
-                    <span>{t("Human Acknowledged", "వ్యక్తి చూశారు")}</span>
+                    <span>{t("Seen by contact", "వ్యక్తి చూశారు")}</span>
                   </button>
                   <button
                     type="button"

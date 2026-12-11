@@ -26,7 +26,7 @@ import api from "../services/api";
 
 const EXAMPLES = [
   "I have a hospital appointment tomorrow at 10. I need a ride and someone to come with me.",
-  "Cardiology check-up at Apollo Hospital on Friday at 4:30 pm, please book a cab",
+  "Check-up at Apollo Hospital on Friday at 4:30 pm, please book a cab",
   "My BP tablets are running out, need a refill of amlodipine",
 ];
 

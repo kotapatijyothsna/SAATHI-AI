@@ -48,7 +48,7 @@ def test_email_service_missing_credentials_and_consumer_domain_validation(monkey
 
     ok, detail = EmailService.send_email("safe@example.com", "Hello", "Test body")
     assert ok is False
-    assert "not configured" in detail.lower()
+    assert "not set up" in detail.lower()
 
     # Unverified consumer domain (e.g. gmail.com) must be rejected cleanly before calling API
     monkeypatch.setattr(settings, "RESEND_API_KEY", "re_test_key_123")

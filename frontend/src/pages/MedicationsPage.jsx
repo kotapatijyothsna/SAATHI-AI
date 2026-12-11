@@ -49,7 +49,7 @@ export default function MedicationsPage() {
       setHistory(histRes.data);
       setError("");
     } catch (err) {
-      setError(err.response?.data?.detail || "Failed to load medications.");
+      setError(err.response?.data?.detail || "Failed to load medicines.");
     } finally {
       setLoading(false);
     }
@@ -101,7 +101,7 @@ export default function MedicationsPage() {
       loadAll();
       window.dispatchEvent(new Event("saathi-notifications-updated"));
     } catch (err) {
-      setError(err.response?.data?.detail || "Could not save medication note.");
+      setError(err.response?.data?.detail || "Could not save medicine.");
     }
   };
 
@@ -136,7 +136,7 @@ export default function MedicationsPage() {
       playAlertSound(`med-done-${rem.id}`, `Completed ${rem.medication_name}`);
       loadAll();
     } catch (err) {
-      setError(err.response?.data?.detail || "Could not mark medication reminder complete.");
+      setError(err.response?.data?.detail || "Could not mark medicine reminder done.");
     }
   };
 
@@ -144,11 +144,11 @@ export default function MedicationsPage() {
     <div>
       <div style={{ marginBottom: "1.25rem" }}>
         <h1 style={{ margin: "0 0 0.25rem", fontSize: "1.5rem" }}>
-          {t("Medication Notes & Reminders", "మందుల నోట్స్ & రిమైండర్లు")}
+          {t("Medicines & Reminders", "మందుల నోట్స్ & రిమైండర్లు")}
         </h1>
         <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.92rem" }}>
           {t(
-            "Track your user-entered medication schedule, tablet count, and reminders.",
+            "Keep track of your medicine times, tablet count, and reminders.",
             "మీరు నమోదు చేసిన మందుల సమయం, టాబ్లెట్ల సంఖ్య మరియు రిమైండర్లను ఇక్కడ చూడండి."
           )}
         </p>
@@ -175,12 +175,12 @@ export default function MedicationsPage() {
         {/* Add / Edit Medication Form */}
         <div className="card">
           <h3 className="card-title" style={{ marginBottom: "1rem" }}>
-            {editingId ? t("Edit Medication Note", "మందు వివరాలు మార్చండి") : t("Add Medication Note", "కొత్త మందు జోడించండి")}
+            {editingId ? t("Edit Medicine", "మందు వివరాలు మార్చండి") : t("Add Medicine", "కొత్త మందు జోడించండి")}
           </h3>
           <form onSubmit={handleSubmit}>
             <div className="grid-2" style={{ gap: "0.75rem" }}>
               <div className="form-group">
-                <label className="form-label" htmlFor="med-name">Medication Name</label>
+                <label className="form-label" htmlFor="med-name">Medicine Name</label>
                 <input
                   id="med-name"
                   type="text"
@@ -207,7 +207,7 @@ export default function MedicationsPage() {
             </div>
 
             <div className="form-group">
-              <label className="form-label" htmlFor="med-inst">User-Provided Dosage Instructions</label>
+              <label className="form-label" htmlFor="med-inst">How to take it (your own notes)</label>
               <input
                 id="med-inst"
                 type="text"
@@ -221,7 +221,7 @@ export default function MedicationsPage() {
 
             <div className="grid-2" style={{ gap: "0.75rem" }}>
               <div className="form-group">
-                <label className="form-label" htmlFor="med-time">Time of Medication</label>
+                <label className="form-label" htmlFor="med-time">Time to take it</label>
                 <input
                   id="med-time"
                   type="time"
@@ -287,7 +287,7 @@ export default function MedicationsPage() {
             <div style={{ display: "flex", gap: "0.5rem" }}>
               <button type="submit" className="btn btn-primary">
                 <Plus size={16} />
-                <span>{editingId ? "Update Medication" : "Save Medication"}</span>
+                <span>{editingId ? "Update Medicine" : "Save Medicine"}</span>
               </button>
               {editingId && (
                 <button type="button" className="btn btn-secondary" onClick={resetForm}>
@@ -301,13 +301,13 @@ export default function MedicationsPage() {
         {/* Upcoming Medication Reminders */}
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">Upcoming Medication Reminders ({upcoming.length})</h3>
+            <h3 className="card-title">Upcoming Medicine Reminders ({upcoming.length})</h3>
           </div>
           {loading ? (
             <p style={{ color: "var(--text-muted)" }}>Loading schedule...</p>
           ) : upcoming.length === 0 ? (
             <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>
-              No upcoming scheduled medication reminders. Add one on the left.
+              No upcoming medicine reminders. Add one on the left.
             </p>
           ) : (
             <div className="item-list">
@@ -346,7 +346,7 @@ export default function MedicationsPage() {
             <h3 className="card-title">Saved Medication Schedule ({medications.length})</h3>
           </div>
           {medications.length === 0 ? (
-            <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>No medication notes added yet.</p>
+            <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>No medicines added yet.</p>
           ) : (
             <div className="item-list">
               {medications.map((m) => (
@@ -371,10 +371,10 @@ export default function MedicationsPage() {
                     </div>
                   </div>
                   <div style={{ display: "flex", gap: "0.3rem" }}>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => startEdit(m)} aria-label="Edit medication">
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => startEdit(m)} aria-label="Edit medicine">
                       <Edit2 size={14} />
                     </button>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleDelete(m.id)} aria-label="Delete medication">
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleDelete(m.id)} aria-label="Delete medicine">
                       <Trash2 size={14} color="var(--danger)" />
                     </button>
                   </div>
@@ -386,10 +386,10 @@ export default function MedicationsPage() {
 
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">Medication Reminder History</h3>
+            <h3 className="card-title">Medicine Reminder History</h3>
           </div>
           {history.length === 0 ? (
-            <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>No medication reminder history yet.</p>
+            <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>No medicine reminder history yet.</p>
           ) : (
             <div className="item-list" style={{ maxHeight: "340px", overflowY: "auto" }}>
               {history.slice(0, 20).map((h) => (

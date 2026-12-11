@@ -67,7 +67,7 @@ export default function SettingsPage() {
         <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.92rem" }}>
           {t(
             "Customize readability, speech rate, captions, elderly-friendly views, and safety escalation.",
-            "ఫాంట్ పరిమాణం, హై కాంట్రాస్ట్, క్యాప్షన్లు, పెద్దల మోడ్ మరియు సేఫ్టీ సెట్టింగ్స్ మార్చుకోండి."
+            "ఫాంట్ పరిమాణం, హై కాంట్రాస్ట్, క్యాప్షన్లు, సులభ మోడ్ మరియు సేఫ్టీ సెట్టింగ్స్ మార్చుకోండి."
           )}
         </p>
       </div>
@@ -194,7 +194,7 @@ export default function SettingsPage() {
                 />
               </div>
               <div className="form-group">
-                <label className="form-label" htmlFor="set-med-notes">User-Entered Emergency Medical Notes</label>
+                <label className="form-label" htmlFor="set-med-notes">Emergency Notes (e.g. allergies, blood group)</label>
                 <input
                   id="set-med-notes"
                   type="text"
@@ -229,7 +229,7 @@ export default function SettingsPage() {
                   checked={form.elderly_mode}
                   onChange={(e) => setForm({ ...form, elderly_mode: e.target.checked })}
                 />
-                <span>Elderly-Friendly Dashboard (Large Buttons & Minimal Navigation)</span>
+                <span>Easy Mode (Large Buttons & Fewer Menus)</span>
               </label>
               <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.9rem" }}>
                 <input
@@ -261,7 +261,7 @@ export default function SettingsPage() {
                   checked={form.share_medical_notes_in_emergency}
                   onChange={(e) => setForm({ ...form, share_medical_notes_in_emergency: e.target.checked })}
                 />
-                <span>Show User-Entered Medical Notes on Emergency Contact Card</span>
+                <span>Show my emergency notes on the Emergency Info Card</span>
               </label>
               <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.9rem" }}>
                 <input
@@ -269,7 +269,7 @@ export default function SettingsPage() {
                   checked={form.share_daily_summary}
                   onChange={(e) => setForm({ ...form, share_daily_summary: e.target.checked })}
                 />
-                <span>Allow Consented Daily/Weekly Summaries for Family Circle</span>
+                <span>Share daily/weekly summaries with my Family Circle</span>
               </label>
             </div>
 
@@ -291,7 +291,7 @@ export default function SettingsPage() {
               </div>
             </div>
             <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-secondary)" }}>
-              All accessibility settings (font scale, high contrast, speech rate, captions, elderly mode,
+              All accessibility settings (font scale, high contrast, speech rate, captions, easy mode,
               and low digital-literacy guided mode) persist to your account profile in the database.
             </p>
           </div>

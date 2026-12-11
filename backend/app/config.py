@@ -4,6 +4,7 @@ from email.utils import parseaddr
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -55,7 +56,18 @@ class Settings(BaseSettings):
     WHISPER_COMPUTE_TYPE: str = "int8"
 
     RESEND_API_KEY: str = ""
-    EMAIL_FROM: str = "SAATHI AI <onboarding@resend.dev>"
+    EMAIL_FROM: str = Field(
+        default="SAATHI AI <onboarding@resend.dev>",
+        validation_alias=AliasChoices("EMAIL_FROM", "RESEND_FROM_EMAIL"),
+    )
+
+    # Gmail / any SMTP server. Easiest way to email ANY recipient (Resend's test sender only reaches
+    # your own Resend account inbox). For Gmail use an App Password: https://myaccount.google.com/apppasswords
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_NAME: str = "SAATHI AI"
 
     WHATSAPP_ACCESS_TOKEN: str = ""
     WHATSAPP_PHONE_NUMBER_ID: str = ""
@@ -122,7 +134,19 @@ class Settings(BaseSettings):
         key = (self.RESEND_API_KEY or "").strip()
         return bool(key) and key != "your_resend_api_key"
 
+    def is_smtp_configured(self) -> bool:
+        return bool((self.SMTP_USER or "").strip()) and bool((self.SMTP_PASSWORD or "").strip())
+
+    def email_provider(self) -> str:
+        if self.is_smtp_configured():
+            return "smtp"
+        if self.is_resend_key_configured():
+            return "resend"
+        return "none"
+
     def is_email_configured(self) -> bool:
+        if self.is_smtp_configured():
+            return True
         sender_ok, _, _ = self.validate_sender_identity()
         return self.is_resend_key_configured() and sender_ok
 

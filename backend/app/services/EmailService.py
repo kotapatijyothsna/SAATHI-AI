@@ -1,8 +1,12 @@
-"""EmailService: automatic email notifications via the official Resend Python SDK."""
+"""EmailService: automatic email notifications via SMTP (e.g. Gmail) or the official Resend Python SDK."""
 
 from __future__ import annotations
 
 import logging
+import smtplib
+import ssl
+from email.message import EmailMessage
+from email.utils import formataddr, make_msgid
 from typing import Optional
 
 import resend
@@ -69,26 +73,66 @@ def verify_sender_domain_with_resend() -> tuple[bool, str]:
         return True, f"Domain lookup unavailable ({exc}); Resend API will enforce sender verification on send."
 
 
+def _send_via_smtp(recipient: str, subject: str, text_body: str, html_body: Optional[str]) -> tuple[bool, str]:
+    settings = get_settings()
+    user = settings.SMTP_USER.strip()
+    msg = EmailMessage()
+    msg["From"] = formataddr((settings.SMTP_FROM_NAME or "SAATHI AI", user))
+    msg["To"] = recipient
+    msg["Subject"] = subject
+    msg["Message-ID"] = make_msgid(domain=user.split("@", 1)[-1] if "@" in user else None)
+    msg.set_content(text_body)
+    if html_body:
+        msg.add_alternative(html_body, subtype="html")
+    try:
+        port = int(settings.SMTP_PORT)
+        context = ssl.create_default_context()
+        if port == 465:
+            server = smtplib.SMTP_SSL(settings.SMTP_HOST, port, timeout=20, context=context)
+        else:
+            server = smtplib.SMTP(settings.SMTP_HOST, port, timeout=20)
+            server.starttls(context=context)
+        with server:
+            server.login(user, settings.SMTP_PASSWORD.strip().replace(" ", ""))
+            refused = server.send_message(msg)
+        if refused:
+            return False, f"Mail server refused the recipient: {refused}"
+        logger.info("Email accepted by SMTP server for %s (subject=%s)", recipient, subject)
+        return True, f"Accepted by mail server {settings.SMTP_HOST} (id: {msg['Message-ID']})"
+    except smtplib.SMTPAuthenticationError:
+        return False, (
+            "Email login failed. For Gmail, set SMTP_PASSWORD to a 16-letter App Password "
+            "(https://myaccount.google.com/apppasswords), not your normal password."
+        )
+    except Exception as exc:
+        logger.warning("SMTP delivery failed for %s: %s", recipient, exc)
+        return False, f"Email could not be sent: {exc}"
+
+
 def send_email(
     to_email: str,
     subject: str,
     text_body: str,
     html_body: Optional[str] = None,
 ) -> tuple[bool, str]:
-    """Send an email using the official Resend Python SDK.
+    """Send an email via SMTP (preferred when configured) or the official Resend Python SDK.
 
-    Returns `(success, status_detail)`. Only returns `True` when the Resend API
-    returns a valid message ID without raising a `ResendError` or network failure.
+    Returns `(success, status_detail)`. Only returns `True` when the mail server / Resend API
+    accepted the message. Acceptance is not proof a person read it; acknowledgement is tracked separately.
     """
     settings = get_settings()
     recipient = (to_email or "").strip()
     if not recipient or "@" not in recipient:
         return False, "Invalid recipient email address."
 
+    if settings.is_smtp_configured():
+        return _send_via_smtp(recipient, subject, text_body, html_body)
+
     if not settings.is_resend_key_configured():
         return (
             False,
-            "Resend API is not configured. Set RESEND_API_KEY and EMAIL_FROM in backend/.env.",
+            "Email is not set up yet. Add SMTP_USER and SMTP_PASSWORD (Gmail App Password) "
+            "or RESEND_API_KEY to backend/.env, then restart the backend.",
         )
 
     sender_ok, _, sender_notice = settings.validate_sender_identity()

@@ -80,6 +80,12 @@ export default function TrustedContactsPage() {
   };
 
   const handleToggleConsent = async (contact) => {
+    if (
+      contact.notify_consent &&
+      !window.confirm(`Turn off alerts for ${contact.name}? They will NOT get SOS or check-in emails.`)
+    ) {
+      return;
+    }
     try {
       await api.put(`/safety/contacts/${contact.id}`, {
         notify_consent: !contact.notify_consent,
@@ -220,7 +226,7 @@ export default function TrustedContactsPage() {
                 onChange={(e) => setForm({ ...form, notify_consent: e.target.checked })}
               />
               <label htmlFor="tc-consent" className="form-label" style={{ margin: 0 }}>
-                Enable automatic email notifications for this contact
+                Send SOS & check-in alerts to this person (turn on alerts)
               </label>
             </div>
 

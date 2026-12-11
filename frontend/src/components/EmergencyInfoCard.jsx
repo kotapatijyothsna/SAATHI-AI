@@ -29,7 +29,7 @@ export default function EmergencyInfoCard() {
       <div className="card-header" style={{ flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <HeartPulse size={20} color="var(--danger)" />
-          <h3 className="card-title">{t("Emergency Contact & Responder Card", "అత్యవసర సంప్రదింపు కార్డు")}</h3>
+          <h3 className="card-title">{t("Emergency Info Card", "అత్యవసర సంప్రదింపు కార్డు")}</h3>
         </div>
         <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
           <a href={`tel:${card.national_emergency_number}`} className="btn btn-danger btn-sm">
@@ -45,7 +45,7 @@ export default function EmergencyInfoCard() {
 
       <div className="grid-2" style={{ gap: "0.75rem", marginBottom: "0.75rem" }}>
         <div className="item-row" style={{ flexDirection: "column", alignItems: "flex-start" }}>
-          <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>Resident</span>
+          <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>Name</span>
           <strong>{card.full_name}</strong>
           <span style={{ fontSize: "0.84rem" }}>
             {card.phone_number || "No phone set"} · Lang: {card.preferred_language?.toUpperCase()}
@@ -84,11 +84,11 @@ export default function EmergencyInfoCard() {
 
       <div style={{ marginBottom: "0.65rem" }}>
         <div style={{ fontSize: "0.84rem", fontWeight: 600, marginBottom: "0.35rem" }}>
-          Consented Emergency Contacts (Escalation Order):
+          Contacts who get alerts (in order):
         </div>
         {card.consented_contacts.length === 0 ? (
           <span style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
-            No consented emergency contacts configured yet.
+            No contacts have alerts turned on yet.
           </span>
         ) : (
           <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>

@@ -115,8 +115,8 @@ def _build_appointment_steps(journey: CareJourney, tz: ZoneInfo) -> list[dict[st
             "step_key": "prepare_documents",
             "step_type": "documents",
             "title": "Prepare documents & questions",
-            "detail": "ID card, previous reports, current medicine list (as you entered it), insurance card, "
-            "and questions for the doctor.",
+            "detail": "ID card, old reports, your medicine list, insurance card, "
+            "and the questions you want to ask.",
             "due_at": appt - timedelta(hours=12) if appt else None,
         },
     ]
@@ -167,8 +167,8 @@ def _build_appointment_steps(journey: CareJourney, tz: ZoneInfo) -> list[dict[st
         {
             "step_key": "follow_up",
             "step_type": "follow_up",
-            "title": "Record clinician's follow-up instructions",
-            "detail": "Write down what the clinician said (next visit, tests). Stored as entered — SAATHI does not interpret it.",
+            "title": "Note down what to do next",
+            "detail": "Write down what you were told at the visit (next visit date, papers to bring). Saved exactly as you type it.",
             "depends_on": ["attend"],
             "due_at": appt + timedelta(days=1) if appt else None,
         }
@@ -185,7 +185,7 @@ def _build_refill_steps(journey: CareJourney) -> list[dict[str, Any]]:
             "step_key": "confirm_medicine",
             "step_type": "confirmation",
             "title": f"Check {med} name & strength against your prescription",
-            "detail": "SAATHI repeats only what you or your caregiver entered. No dosage advice.",
+            "detail": "SAATHI only repeats what you or your family entered. It does not give medical advice.",
         },
         {
             "step_key": "request_refill",
@@ -205,7 +205,7 @@ def _build_refill_steps(journey: CareJourney) -> list[dict[str, Any]]:
             "step_key": "receive_refill",
             "step_type": "refill_pickup",
             "title": "Receive medicine & check the strip",
-            "detail": "Compare the strip with the original prescription before use.",
+            "detail": "Check it matches what you ordered before using it.",
             "depends_on": ["request_refill"],
             "due_at": now + timedelta(days=2),
         },
@@ -464,7 +464,7 @@ def _reallocate(db: Session, journey: CareJourney, step: JourneyStep, actor: Opt
         "You can invite someone, ask a trusted helper, or skip this step.",
         notification_type="system",
     )
-    _audit(db, journey, actor, actor_role, "escalated", f"{why} No eligible member left; escalated to the older adult",
+    _audit(db, journey, actor, actor_role, "escalated", f"{why} No eligible member left; told the account owner",
            step_key=step.step_key)
 
 

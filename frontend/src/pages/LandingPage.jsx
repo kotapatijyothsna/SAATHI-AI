@@ -96,8 +96,8 @@ export default function LandingPage() {
               <h3 className="card-title">Smart & Health Reminders</h3>
             </div>
             <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.92rem" }}>
-              Track appointments, hydration, and user-defined medication schedules backed by persistent
-              APScheduler alerts—with strict non-diagnostic safety guardrails.
+              Track appointments, hydration, and your own medicine schedules backed by persistent
+              APScheduler alerts—with clear safety limits (no medical advice).
             </p>
           </div>
 
@@ -116,7 +116,7 @@ export default function LandingPage() {
           <ShieldCheck size={18} style={{ flexShrink: 0, marginTop: "2px" }} />
           <div>
             <strong>Privacy-First Architecture:</strong> User accounts are isolated with Argon2 password
-            hashing and JWT authentication, featuring high-speed AI Chat, Voice Assistant, Medication Notes,
+            hashing and JWT authentication, featuring high-speed AI Chat, Voice Assistant, Medicine Notes,
             SOS Emergency & Nearby Facilities, and 1-Day-Before Meeting Reminders.
           </div>
         </div>

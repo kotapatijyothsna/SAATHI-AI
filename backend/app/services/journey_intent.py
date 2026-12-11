@@ -178,9 +178,9 @@ def _parse_purpose(text: str, journey_type: Optional[str]) -> Optional[str]:
         m = re.search(r"refill\s+(?:of\s+|for\s+)?(?:my\s+)?([a-z][a-z0-9 -]{2,40}?)(?:\s+(?:tablets?|medicines?))?(?:[.,]|$)", t)
         return m.group(1).strip().title() if m else None
     for key, label in (
-        ("cardio", "Cardiology check-up"), ("heart", "Heart check-up"), ("eye", "Eye check-up"),
+        ("cardio", "Heart check-up"), ("heart", "Heart check-up"), ("eye", "Eye check-up"),
         ("dent", "Dental visit"), ("blood test", "Blood test"), ("scan", "Scan"),
-        ("diabet", "Diabetes check-up"), ("follow", "Follow-up visit"), ("check", "Check-up"),
+        ("diabet", "Sugar check-up"), ("follow", "Next visit"), ("check", "Check-up"),
     ):
         if key in t:
             return label
