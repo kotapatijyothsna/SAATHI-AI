@@ -11,6 +11,7 @@ import {
   Mail,
   MessageSquare,
   Plus,
+  Route as RouteIcon,
   Send,
   ShieldCheck,
   Volume2,
@@ -250,6 +251,15 @@ export default function DashboardPage() {
             >
               <HelpCircle size={28} color="var(--teal)" />
               <span>{t("Step-by-Step Easy Helper", "సులభమైన దశల వారీ సహాయం")}</span>
+            </button>
+
+            <button
+              type="button"
+              className="elderly-tile"
+              onClick={() => navigate("/journeys")}
+            >
+              <RouteIcon size={28} color="var(--primary)" />
+              <span>{t("My Plan: Arrange a Visit or Refill", "నా ప్లాన్: ఆసుపత్రి / మందుల ఏర్పాటు")}</span>
             </button>
 
             <button

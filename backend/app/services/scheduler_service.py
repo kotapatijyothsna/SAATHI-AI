@@ -168,6 +168,29 @@ def start_scheduler() -> None:
             social_service.sync_social_event_reminders_from_db()
         except Exception as exc:
             logger.warning("Could not sync scheduled companions on startup: %s", exc)
+        scheduler.add_job(
+            _expire_journey_offers_job,
+            "interval",
+            minutes=5,
+            id="journey_offer_expiry",
+            replace_existing=True,
+        )
+
+
+def _expire_journey_offers_job() -> None:
+    """Responsibility allocator: unanswered offers time out and move to the next eligible person."""
+    from backend.app.services.journey_service import process_expired_offers
+
+    db = SessionLocal()
+    try:
+        moved = process_expired_offers(db)
+        if moved:
+            logger.info("Re-allocated %s expired journey offer(s)", moved)
+    except Exception as exc:
+        logger.exception("Journey offer expiry job failed: %s", exc)
+        db.rollback()
+    finally:
+        db.close()
 
 
 def shutdown_scheduler() -> None:

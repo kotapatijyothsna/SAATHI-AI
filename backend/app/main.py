@@ -29,6 +29,7 @@ from backend.app.routers import (
     dashboard,
     family,
     household,
+    journeys,
     medications,
     notifications,
     reminders,
@@ -107,6 +108,7 @@ app.include_router(household.router)
 app.include_router(safety.router)
 app.include_router(social.router)
 app.include_router(tasks.router)
+app.include_router(journeys.router)
 app.include_router(family.router)
 app.include_router(voice.router)
 app.include_router(notifications.router)
