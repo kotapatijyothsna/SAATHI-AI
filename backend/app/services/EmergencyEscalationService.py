@@ -8,6 +8,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from backend.app.config import get_settings
 from backend.app.models.companion import DeliveryStatus, EmergencyEvent, TrustedContact
 from backend.app.models.user import User
 from backend.app.services import DeliveryStatusService, EmailService, WhatsAppService
@@ -115,6 +116,57 @@ def dispatch_to_consented_contacts(
                 continue
 
             target_addr = contact.email if ch == "email" else contact.phone
+            if (
+                is_test_mode
+                and ch == "email"
+                and contact.email
+                and email_notifications_enabled
+                and get_settings().is_email_configured()
+            ):
+                test_lines = [
+                    "THIS IS A PRACTICE ALERT (TEST). No action is needed.",
+                    "",
+                    f"Hello {contact.name},",
+                    "",
+                    f"{user_name} is testing the SAATHI AI SOS button. In a real emergency you would get "
+                    "an email like this one, without the word TEST.",
+                    f"Time: {now_iso}",
+                    f"Location: {coords_text}",
+                ]
+                if resolved_maps_url:
+                    test_lines.append(f"Map: {resolved_maps_url}")
+                test_lines += ["", f"Message: {message}", "", "— SAATHI AI"]
+                test_html = (
+                    "<p style='background:#fff4ce;padding:8px;border-radius:6px'><strong>PRACTICE ALERT (TEST)</strong>"
+                    " — no action is needed.</p>"
+                    f"<p>Hello <strong>{contact.name}</strong>,</p>"
+                    f"<p><strong>{user_name}</strong> is testing the SAATHI AI SOS button. In a real emergency you would "
+                    "get an email like this one, without the word TEST.</p>"
+                    f"<ul><li><strong>Time:</strong> {now_iso}</li><li><strong>Location:</strong> {coords_text}</li>"
+                    + (f"<li><strong>Map:</strong> <a href=\"{resolved_maps_url}\">Open in Google Maps</a></li>" if resolved_maps_url else "")
+                    + "</ul>"
+                )
+                ok, detail = EmailService.send_email(
+                    to_email=contact.email,
+                    subject=f"[TEST] {title}",
+                    text_body="\n".join(test_lines),
+                    html_body=test_html,
+                )
+                deliveries.append(
+                    DeliveryStatusService.record_delivery(
+                        db=db,
+                        user_id=user_id,
+                        contact_name=contact.name,
+                        recipient_address=contact.email,
+                        channel="email",
+                        delivery_state="delivered" if ok else "failed",
+                        detail=f"PRACTICE (TEST) email: {detail}",
+                        emergency_event_id=emergency_event.id if emergency_event else None,
+                        checkin_id=checkin_id,
+                        trusted_contact_id=contact.id,
+                    )
+                )
+                continue
             if is_test_mode:
                 deliveries.append(
                     DeliveryStatusService.record_delivery(

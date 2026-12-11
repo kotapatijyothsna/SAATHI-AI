@@ -79,3 +79,18 @@ def test_sos_emails_only_contacts_with_alerts_on(client, monkeypatch):
     assert recipients == ["brother@example.com"]
     body = FakeSMTP.sent[0].get_body(preferencelist=("plain",)).get_content()
     assert "maps" in body.lower() and "Sameer" in body
+
+
+def test_practice_sos_sends_real_email_marked_test(client, monkeypatch):
+    _smtp_on(monkeypatch)
+    headers = register_and_auth(client, "sos-practice@example.com", name="Sameer")
+    client.post(
+        "/api/safety/contacts",
+        headers=headers,
+        json={"name": "Brother", "email": "brother@example.com", "preferred_channels": "email", "notify_consent": True},
+    )
+    sos = client.post("/api/safety/sos", headers=headers, json={"is_test_mode": True, "latitude": 16.5, "longitude": 80.6})
+    assert sos.status_code in (200, 201), sos.text
+    assert len(FakeSMTP.sent) == 1
+    assert FakeSMTP.sent[0]["Subject"].startswith("[TEST]")
+    assert "PRACTICE ALERT" in FakeSMTP.sent[0].get_body(preferencelist=("plain",)).get_content()

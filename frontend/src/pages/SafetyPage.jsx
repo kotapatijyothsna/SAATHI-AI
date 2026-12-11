@@ -48,6 +48,8 @@ export default function SafetyPage() {
   const [loadingNearby, setLoadingNearby] = useState(false);
   const [nearbyError, setNearbyError] = useState("");
 
+  const [cardRefreshKey, setCardRefreshKey] = useState(0);
+
   const loadData = useCallback(async () => {
     try {
       const [cRes, tcRes, delRes, sosRes] = await Promise.all([
@@ -60,6 +62,7 @@ export default function SafetyPage() {
       setContacts(tcRes.data);
       setDeliveries(delRes.data);
       setSosEvents(sosRes.data);
+      setCardRefreshKey((k) => k + 1);
       setError("");
     } catch (err) {
       setError(err.response?.data?.detail || "Failed to load safety check-ins.");
@@ -234,7 +237,7 @@ export default function SafetyPage() {
 
       {/* Emergency Contact Card with Approved Address, 112 & Consented Contacts */}
       <div style={{ marginBottom: "1.25rem" }}>
-        <EmergencyInfoCard />
+        <EmergencyInfoCard refreshKey={cardRefreshKey} />
       </div>
 
       {/* Nearby Verified Emergency Facilities */}

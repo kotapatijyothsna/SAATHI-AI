@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from typing import Any, Optional
@@ -13,6 +14,13 @@ from backend.app.config import get_settings
 logger = logging.getLogger("saathi.nearby_places")
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+# The main public server is often overloaded; mirrors are queried at the same time and the first good answer wins.
+OVERPASS_MIRRORS = (
+    OVERPASS_URL,
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+)
 GOOGLE_PLACES_TEXT_URL = "https://places.googleapis.com/v1/places:searchNearby"
 
 
@@ -58,24 +66,45 @@ async def _query_overpass(
     }.get(category, "hospital|police|fire_station")
 
     query = (
-        f"[out:json][timeout:10];"
+        f"[out:json][timeout:20];"
         f"(nwr[\"amenity\"~\"^({amenity_filter})$\"](around:{radius_meters},{lat},{lon}););"
         f"out center 30;"
     )
-    try:
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            resp = await client.post(
-                OVERPASS_URL,
-                data={"data": query},
-                headers={"User-Agent": "SAATHI-AI/3.0"},
-            )
+
+    async def _ask(client: httpx.AsyncClient, url: str) -> list[dict[str, Any]]:
+        resp = await client.post(url, data={"data": query}, headers={"User-Agent": "SAATHI-AI/3.0"})
         if resp.status_code != 200:
-            return [], f"OpenStreetMap Overpass returned HTTP {resp.status_code}."
-        data = resp.json()
-        elements = data.get("elements") or []
-    except Exception as exc:
-        logger.warning("Overpass API failed: %s", exc)
-        return [], f"Could not query nearby facilities: {exc}"
+            raise RuntimeError(f"HTTP {resp.status_code}")
+        payload = resp.json()  # mirrors sometimes return an HTML error page -> raises
+        if "elements" not in payload:
+            raise RuntimeError("no elements in response")
+        return payload["elements"] or []
+
+    elements: Optional[list[dict[str, Any]]] = None
+    failures: list[str] = []
+    async with httpx.AsyncClient(timeout=25.0) as client:
+        tasks = {asyncio.create_task(_ask(client, url)): url for url in OVERPASS_MIRRORS}
+        pending = set(tasks)
+        try:
+            while pending and elements is None:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    host = tasks[task].split("/")[2]
+                    try:
+                        elements = task.result()
+                        logger.info("Nearby facilities answered by %s", host)
+                        break
+                    except Exception as exc:
+                        failures.append(f"{host}: {type(exc).__name__} {exc}".strip())
+        finally:
+            for task in pending:
+                task.cancel()
+    if elements is None:
+        logger.warning("All Overpass servers failed: %s", "; ".join(failures))
+        return [], (
+            "The free map service is busy right now. Please try again in a minute, "
+            "or call 112 / 108 directly if this is an emergency."
+        )
 
     results: list[dict[str, Any]] = []
     for el in elements:

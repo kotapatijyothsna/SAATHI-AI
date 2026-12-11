@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { useAccessibility } from "../context/AccessibilityContext";
 import api from "../services/api";
 
-export default function EmergencyInfoCard() {
+export default function EmergencyInfoCard({ refreshKey = 0 }) {
   const { t } = useAccessibility();
   const [card, setCard] = useState(null);
   const [error, setError] = useState("");
@@ -14,7 +14,7 @@ export default function EmergencyInfoCard() {
       .get("/safety/emergency-card")
       .then(({ data }) => setCard(data))
       .catch((err) => setError(err.response?.data?.detail || "Could not load emergency card."));
-  }, []);
+  }, [refreshKey]);
 
   if (error) {
     return <div className="alert alert-warning">{error}</div>;
