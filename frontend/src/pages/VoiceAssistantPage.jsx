@@ -28,6 +28,8 @@ export default function VoiceAssistantPage() {
   const [generating, setGenerating] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [error, setError] = useState("");
+  // null = unknown yet; false = server-side Whisper is switched off (e.g. low-RAM cloud tier)
+  const [whisperEnabled, setWhisperEnabled] = useState(null);
 
   const recognitionRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -69,6 +71,23 @@ export default function VoiceAssistantPage() {
       stopSpeaking();
     };
   }, [stopSpeaking]);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get("/voice/status")
+      .then(({ data }) => {
+        if (active) setWhisperEnabled(data?.enabled !== false);
+      })
+      .catch(() => {
+        if (active) setWhisperEnabled(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const whisperOff = whisperEnabled === false;
 
   const sendToVoiceAgent = async (transcriptText) => {
     const clean = (transcriptText || "").trim();
@@ -146,7 +165,11 @@ export default function VoiceAssistantPage() {
             "Microphone permission was denied. Please allow microphone access or type your message below."
           );
         } else if (ev.error !== "aborted") {
-          setMicError(`Browser speech recognition stopped (${ev.error}). You can use Whisper Mic or type below.`);
+          setMicError(
+            `Browser speech recognition stopped (${ev.error}). ${
+              whisperOff ? "Please try again or type below." : "You can use Whisper Mic or type below."
+            }`
+          );
         }
       };
       recognition.onend = () => {
@@ -195,14 +218,25 @@ export default function VoiceAssistantPage() {
       const { data: tr } = await api.post("/voice/transcribe", formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      if (!tr.success || !tr.text.trim()) {
+      if (!tr.success && /disabled/i.test(String(tr.error || ""))) {
+        // Server has Whisper switched off (low-RAM cloud tier): hide those controls instead of erroring.
+        setWhisperEnabled(false);
+        return;
+      }
+      if (!tr.success || !(tr.text || "").trim()) {
         setMicError(tr.error || "Could not recognize speech. Please try again or type your message.");
         return;
       }
       setRecognizedText(tr.text);
       await sendToVoiceAgent(tr.text);
     } catch (err) {
-      setMicError(err.response?.data?.detail || "Speech transcription failed. Text fallback is available.");
+      const detail = err.response?.data?.detail;
+      if (err.response?.status === 503 || /disabled/i.test(String(detail || ""))) {
+        // Server has Whisper switched off: hide those controls instead of showing an error.
+        setWhisperEnabled(false);
+      } else {
+        setMicError(detail || "Speech transcription failed. Text fallback is available.");
+      }
     } finally {
       setTranscribing(false);
     }
@@ -287,6 +321,15 @@ export default function VoiceAssistantPage() {
         <span className={`badge ${hasTeluguVoice ? "badge-teal" : "badge-warning"}`}>
           {hasTeluguVoice ? "Telugu TTS Voice Ready" : "Telugu TTS Missing (Text Fallback)"}
         </span>
+        {whisperEnabled === true && <span className="badge badge-primary">Whisper Offline STT Ready</span>}
+        {whisperOff && (
+          <span
+            className="badge badge-neutral"
+            title="Offline Whisper needs 2 GB+ RAM, so it runs on the local/demo server. The cloud version uses your browser's speech recognition."
+          >
+            Cloud mode: Browser Speech Active
+          </span>
+        )}
       </div>
 
       {micError && <div role="alert" className="alert alert-error">{micError}</div>}
@@ -313,6 +356,7 @@ export default function VoiceAssistantPage() {
               </button>
             )}
 
+            {!whisperOff && (
             <button
               type="button"
               className={`btn elderly-btn ${isRecording ? "btn-danger" : "btn-teal"}`}
@@ -328,6 +372,7 @@ export default function VoiceAssistantPage() {
                   : t("Whisper Mic (Offline STT)", "విస్పర్ మైక్")}
               </span>
             </button>
+            )}
 
             <button
               type="button"
@@ -349,15 +394,17 @@ export default function VoiceAssistantPage() {
               <span>{t("Stop Speaking", "మాట్లాడటం ఆపండి")}</span>
             </button>
 
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={transcribing || generating}
-            >
-              <Upload size={15} />
-              <span>{t("Upload Audio", "ఆడియో అప్‌లోడ్")}</span>
-            </button>
+            {!whisperOff && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={transcribing || generating}
+              >
+                <Upload size={15} />
+                <span>{t("Upload Audio", "ఆడియో అప్‌లోడ్")}</span>
+              </button>
+            )}
             <input
               ref={fileInputRef}
               type="file"
