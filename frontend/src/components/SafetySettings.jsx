@@ -113,13 +113,8 @@ export default function SafetySettings() {
               <Mail size={12} />
               <span>
                 {emailStatus.email_configured
-                  ? `Resend Ready (${emailStatus.sender_email || "configured"})`
-                  : "Resend Email Not Configured"}
-              </span>
-            </span>
-            <span className={`badge ${emailStatus.whatsapp_configured ? "badge-success" : "badge-neutral"}`}>
-              <span>
-                {emailStatus.whatsapp_configured ? "WhatsApp Cloud Ready" : "WhatsApp Not Configured"}
+                  ? `Email Ready (${emailStatus.sender_email || "configured"})`
+                  : "Email Not Configured"}
               </span>
             </span>
           </div>

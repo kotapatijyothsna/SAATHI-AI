@@ -1,12 +1,10 @@
-"""Tests for high-speed AI streaming, VoiceAgent, Medications, SOS GPS+WhatsApp+Nearby, Social Events, Prefs & Memory removal."""
+"""Tests for high-speed AI streaming, VoiceAgent, Medications, SOS GPS+Email, Social Events, Prefs & Memory removal."""
 
 from agents.main_agent import needs_specialist_routing
 from agents.tools.gemini_client import GeminiClientWrapper, gemini_client
 from backend.app.config import get_settings
 from backend.app.models.companion import EventReminder
 from backend.app.services import (
-    NearbyPlacesService,
-    WhatsAppService,
     chat_service,
     social_service,
 )
@@ -159,19 +157,16 @@ def test_medications_crud_tablets_completion_and_safety_notice(client):
     assert client.get("/api/medications", headers=headers).json() == []
 
 
-def test_sos_gps_email_whatsapp_nearby_and_duplicate_prevention(client, monkeypatch):
+def test_sos_gps_email_and_duplicate_prevention(client, monkeypatch):
     headers = register_and_auth(client, "sosfull@example.com", name="Lakshmi Devi")
 
-    # Configure mock Resend + WhatsApp credentials
+    # Configure mock Resend credentials
     from backend.app.services import EmailService
     settings = get_settings()
     monkeypatch.setattr(settings, "RESEND_API_KEY", "re_test_sos_key")
     monkeypatch.setattr(settings, "EMAIL_FROM", "SAATHI AI <onboarding@resend.dev>")
-    monkeypatch.setattr(settings, "WHATSAPP_ACCESS_TOKEN", "wa_test_token")
-    monkeypatch.setattr(settings, "WHATSAPP_PHONE_NUMBER_ID", "1234567890")
 
     sent_emails = []
-    sent_whatsapp = []
     monkeypatch.setattr(
         EmailService,
         "send_email",
@@ -179,13 +174,8 @@ def test_sos_gps_email_whatsapp_nearby_and_duplicate_prevention(client, monkeypa
             sent_emails.append({"to": to_email, "subject": subject, "body": text_body}) or (True, "Accepted (id: em_1)")
         ),
     )
-    monkeypatch.setattr(
-        WhatsAppService,
-        "send_whatsapp_sos",
-        lambda **kw: (sent_whatsapp.append(kw) or (True, "Accepted by WhatsApp Cloud API (id: wamid_1)")),
-    )
 
-    # Create trusted contact with both email & WhatsApp enabled, then verify
+    # Create trusted contact with email enabled, then verify
     c_resp = client.post(
         "/api/safety/contacts",
         headers=headers,
@@ -194,7 +184,7 @@ def test_sos_gps_email_whatsapp_nearby_and_duplicate_prevention(client, monkeypa
             "relationship_label": "Daughter",
             "email": "priya@example.com",
             "phone": "+919876543210",
-            "preferred_channels": "both",
+            "preferred_channels": "email",
             "notify_consent": True,
             "is_primary": True,
         },
@@ -221,12 +211,11 @@ def test_sos_gps_email_whatsapp_nearby_and_duplicate_prevention(client, monkeypa
     assert sos.status_code == 201
     ev = sos.json()
     assert "maps.google.com/?q=17.385044,78.486671" in ev["maps_url"]
-    assert len(ev["deliveries"]) == 2
+    assert len(ev["deliveries"]) == 1
     channels = {d["channel"]: d["delivery_state"] for d in ev["deliveries"]}
-    assert channels == {"email": "delivered", "whatsapp": "delivered"}
+    assert channels == {"email": "delivered"}
     assert "SAATHI AI SOS Alert" in sent_emails[0]["body"]
     assert "17.385044" in sent_emails[0]["body"]
-    assert len(sent_whatsapp) == 1
 
     # Immediate duplicate SOS click must be blocked (409)
     dup = client.post(
@@ -236,31 +225,14 @@ def test_sos_gps_email_whatsapp_nearby_and_duplicate_prevention(client, monkeypa
     )
     assert dup.status_code == 409
 
-    # Nearby emergency facilities endpoint
-    async def fake_overpass(lat, lon, radius_meters, category):
-        return (
-            [
-                {
-                    "name": "City General Hospital",
-                    "category": "hospital",
-                    "address": "MG Road, Hyderabad",
-                    "distance_meters": 650,
-                    "distance_km": 0.65,
-                    "phone": "+914012345678",
-                    "latitude": 17.39,
-                    "longitude": 78.49,
-                    "directions_url": "https://www.google.com/maps/dir/?api=1&origin=17.385044,78.486671&destination=17.390000,78.490000",
-                    "source": "OpenStreetMap Overpass (Verified POI)",
-                }
-            ],
-            None,
-        )
-
-    monkeypatch.setattr(NearbyPlacesService, "_query_overpass", fake_overpass)
-    monkeypatch.setattr(settings, "GOOGLE_PLACES_API_KEY", "")
-    fac_res = client.get("/api/safety/nearby-facilities?lat=17.385044&lon=78.486671", headers=headers)
-    assert fac_res.status_code == 200
-    assert fac_res.json()["facilities"][0]["name"] == "City General Hospital"
+    # Nearby facilities endpoint & WhatsApp channel selection are removed
+    assert client.get("/api/safety/nearby-facilities?lat=17.385044&lon=78.486671", headers=headers).status_code == 404
+    bad_wa = client.post(
+        "/api/safety/contacts",
+        headers=headers,
+        json={"name": "WA", "email": "wa@example.com", "preferred_channels": "whatsapp"},
+    )
+    assert bad_wa.status_code == 422
 
 
 def test_social_events_day_before_timezone_and_sound_preferences(client, test_db_session, monkeypatch):

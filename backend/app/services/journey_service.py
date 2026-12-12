@@ -896,7 +896,7 @@ def list_journeys(db: Session, owner_user_id: int) -> list[CareJourney]:
     process_expired_offers(db, owner_user_id)
     return (
         db.query(CareJourney)
-        .filter(CareJourney.user_id == owner_user_id)
+        .filter(CareJourney.user_id == owner_user_id, CareJourney.journey_type.in_(("appointment", "refill")))
         .order_by(CareJourney.created_at.desc(), CareJourney.id.desc())
         .all()
     )

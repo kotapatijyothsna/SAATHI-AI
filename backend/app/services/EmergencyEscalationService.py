@@ -1,4 +1,4 @@
-"""EmergencyEscalationService: consent-based multi-channel (Email + WhatsApp) escalation."""
+"""EmergencyEscalationService: consent-based Email escalation."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from backend.app.config import get_settings
 from backend.app.models.companion import DeliveryStatus, EmergencyEvent, TrustedContact
 from backend.app.models.user import User
-from backend.app.services import DeliveryStatusService, EmailService, WhatsAppService
+from backend.app.services import DeliveryStatusService, EmailService
 from backend.app.services.notification_service import create_notification
 
 
@@ -35,11 +35,6 @@ def get_consented_contacts(
 
 
 def _channels_for_contact(contact: TrustedContact) -> list[str]:
-    pref = (contact.preferred_channels or "email").strip().lower()
-    if pref == "both":
-        return ["email", "whatsapp"]
-    if pref == "whatsapp":
-        return ["whatsapp"]
     return ["email"]
 
 
@@ -56,7 +51,7 @@ def dispatch_to_consented_contacts(
     longitude: Optional[float] = None,
     maps_url: Optional[str] = None,
 ) -> list[DeliveryStatus]:
-    """Notify consented trusted contacts across selected channels (Email/WhatsApp) without duplicates."""
+    """Notify consented trusted contacts via Email without duplicates."""
     consented = get_consented_contacts(db, user_id, selected_contact_ids=selected_contact_ids)
     deliveries: list[DeliveryStatus] = []
 
@@ -89,7 +84,7 @@ def dispatch_to_consented_contacts(
                 delivery_state="simulated_test" if is_test_mode else "failed",
                 detail=(
                     "In-app alert recorded. No selected trusted contacts have notification consent enabled, "
-                    "so no external email or WhatsApp message was sent."
+                    "so no external email was sent."
                 ),
                 emergency_event_id=emergency_event.id if emergency_event else None,
                 checkin_id=checkin_id,
@@ -282,30 +277,6 @@ def dispatch_to_consented_contacts(
                         contact_name=contact.name,
                         recipient_address=contact.email,
                         channel="email",
-                        delivery_state="delivered" if ok else "failed",
-                        detail=f"{detail} (Awaiting human acknowledgement.)",
-                        emergency_event_id=emergency_event.id if emergency_event else None,
-                        checkin_id=checkin_id,
-                        trusted_contact_id=contact.id,
-                    )
-                )
-
-            elif ch == "whatsapp":
-                ok, detail = WhatsAppService.send_whatsapp_sos(
-                    to_phone=contact.phone,
-                    contact_name=contact.name,
-                    user_name=user_name,
-                    timestamp_str=now_iso,
-                    maps_url=resolved_maps_url,
-                    notes=message,
-                )
-                deliveries.append(
-                    DeliveryStatusService.record_delivery(
-                        db=db,
-                        user_id=user_id,
-                        contact_name=contact.name,
-                        recipient_address=contact.phone,
-                        channel="whatsapp",
                         delivery_state="delivered" if ok else "failed",
                         detail=f"{detail} (Awaiting human acknowledgement.)",
                         emergency_event_id=emergency_event.id if emergency_event else None,

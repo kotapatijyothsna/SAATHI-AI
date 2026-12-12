@@ -25,6 +25,7 @@ from backend.app.middleware.rate_limit import limiter
 from backend.app.middleware.security_headers import SecurityHeadersMiddleware
 from backend.app.routers import (
     auth,
+    care_journeys_v1,
     chat,
     dashboard,
     family,
@@ -109,6 +110,7 @@ app.include_router(safety.router)
 app.include_router(social.router)
 app.include_router(tasks.router)
 app.include_router(journeys.router)
+app.include_router(care_journeys_v1.router)
 app.include_router(family.router)
 app.include_router(voice.router)
 app.include_router(notifications.router)
@@ -130,8 +132,7 @@ def health_check(db: Session = Depends(get_db)):
         "phase": "phase_3",
         "ai_configured": settings.is_gemini_configured(),
         "email_configured": settings.is_email_configured(),
-        "email_provider": "resend",
-        "whatsapp_configured": settings.is_whatsapp_configured(),
+        "email_provider": settings.email_provider(),
         "sender_email": settings.sender_address() or None,
         "whisper": {
             "enabled": settings.ENABLE_LOCAL_WHISPER,

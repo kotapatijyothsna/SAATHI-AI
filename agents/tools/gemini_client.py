@@ -130,34 +130,7 @@ class GeminiClientWrapper:
         with self._lock:
             if self._candidate_queue:
                 return self._candidate_queue
-
-            client = self._get_client()
-            available_names: list[str] = []
-            try:
-                for model in client.models.list():
-                    name = getattr(model, "name", "") or ""
-                    if name.startswith("models/"):
-                        name = name[len("models/"):]
-                    lowered = name.lower()
-                    supported_actions = getattr(model, "supported_actions", None) or []
-                    if supported_actions and "generateContent" not in supported_actions:
-                        continue
-                    if "gemini" in lowered and not any(bad in lowered for bad in EXCLUDED_MODEL_SUBSTRINGS):
-                        available_names.append(name)
-            except Exception as exc:
-                logger.warning("Could not list Gemini models dynamically (%s); using ordered fast defaults.", exc)
-                self._candidate_queue = list(PREFERRED_MODEL_CANDIDATES)
-                return self._candidate_queue
-
-            ordered: list[str] = []
-            for pref in PREFERRED_MODEL_CANDIDATES:
-                if pref in available_names and pref not in ordered:
-                    ordered.append(pref)
-            for name in available_names:
-                if name not in ordered:
-                    ordered.append(name)
-
-            self._candidate_queue = ordered or list(PREFERRED_MODEL_CANDIDATES)
+            self._candidate_queue = list(PREFERRED_MODEL_CANDIDATES)
             return self._candidate_queue
 
     def resolve_model(self) -> str:

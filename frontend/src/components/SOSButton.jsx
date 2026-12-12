@@ -191,7 +191,7 @@ export default function SOSButton({ onEventCreated, onLocationFound, compact = f
           <p style={{ margin: "0 0 0.75rem", fontSize: "0.9rem" }}>
             {t(
               "After you confirm, SAATHI gets your location and emails the people you pick below with a map link. It does NOT call 112 for you.",
-              "నిర్ధారించిన తర్వాత GPS లొకేషన్ తీసుకుని మీరు ఎంచుకున్న నమ్మకమైన వ్యక్తులకు Email / WhatsApp పంపబడుతుంది."
+              "నిర్ధారించిన తర్వాత GPS లొకేషన్ తీసుకుని మీరు ఎంచుకున్న నమ్మకమైన వ్యక్తులకు Email పంపబడుతుంది."
             )}
           </p>
 
@@ -207,8 +207,7 @@ export default function SOSButton({ onEventCreated, onLocationFound, compact = f
                       onChange={() => toggleContact(c.id)}
                     />
                     <span>
-                      <strong>{c.name}</strong> · Channel: {c.preferred_channels.toUpperCase()} (
-                      {c.email || c.phone || "no target"})
+                      <strong>{c.name}</strong> ({c.email || c.phone || "no email"})
                     </span>
                   </label>
                 ))}

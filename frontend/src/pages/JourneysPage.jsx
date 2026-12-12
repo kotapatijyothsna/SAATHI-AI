@@ -1,171 +1,100 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
-  AlertTriangle,
   ArrowRight,
-  CalendarClock,
-  Car,
+  Calendar,
   CheckCircle2,
-  ClipboardCheck,
-  FileText,
-  FlaskConical,
-  HeartHandshake,
-  Lock,
   Mic,
-  RefreshCw,
-  Route,
+  PauseCircle,
+  PlayCircle,
+  Plus,
+  Route as RouteIcon,
   Sparkles,
-  Stethoscope,
-  Users,
-  Volume2,
-  XCircle,
+  Trash2,
 } from "lucide-react";
+import { getCategoryIcon, journeyStatusBadge } from "../components/careJourneyIcons";
+import VisitCoordinatorPanel from "../components/VisitCoordinatorPanel";
 import { useAccessibility } from "../context/AccessibilityContext";
-import { useAuth } from "../context/AuthContext";
-import { useSpeech } from "../hooks/useSpeech";
 import api from "../services/api";
 
-const EXAMPLES = [
-  "I have a hospital appointment tomorrow at 10. I need a ride and someone to come with me.",
-  "Check-up at Apollo Hospital on Friday at 4:30 pm, please book a cab",
-  "My BP tablets are running out, need a refill of amlodipine",
-];
-
-const STEP_ICONS = {
-  confirmation: Stethoscope,
-  documents: FileText,
-  transport: Car,
-  companion: HeartHandshake,
-  attend: CheckCircle2,
-  follow_up: ClipboardCheck,
-  refill_pickup: ClipboardCheck,
-};
-
-const ACTION_LABELS = {
-  approve: { en: "Approve", te: "ఆమోదించు", cls: "btn-primary" },
-  reject: { en: "Reject", te: "తిరస్కరించు", cls: "btn-ghost" },
-  submit: { en: "Send to provider", te: "ప్రొవైడర్‌కు పంపు", cls: "btn-primary" },
-  simulate_provider_confirm: { en: "Simulate: provider confirms", te: "సిమ్యులేషన్: నిర్ధారణ", cls: "btn-secondary" },
-  simulate_provider_fail: { en: "Simulate: provider fails", te: "సిమ్యులేషన్: విఫలం", cls: "btn-ghost" },
-  offer: { en: "Ask someone to help", te: "సహాయం అడుగు", cls: "btn-teal" },
-  accept: { en: "Accept", te: "అంగీకరించు", cls: "btn-primary" },
-  decline: { en: "Decline", te: "తిరస్కరించు", cls: "btn-ghost" },
-  complete: { en: "Mark done", te: "పూర్తైంది", cls: "btn-primary" },
-  fail: { en: "It failed", te: "విఫలమైంది", cls: "btn-ghost" },
-  skip: { en: "Not needed", te: "అవసరం లేదు", cls: "btn-ghost" },
-  retry: { en: "Try again", te: "మళ్ళీ ప్రయత్నించు", cls: "btn-secondary" },
-};
-
-const NOTE_ACTIONS = new Set(["complete", "fail", "decline", "reject"]);
-
-function toLocalInput(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
+function todayIso() {
+  const d = new Date();
   const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function fmt(iso) {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-}
-
-function ladderFor(step) {
-  const rungs = [["proposed", "Planned"]];
-  if (step.requires_approval) rungs.push(["awaiting_approval", "Needs OK"], ["approved", "Approved"]);
-  else if (step.step_type === "companion") rungs.push(["approved", "Accepted"]);
-  if (step.uses_provider) rungs.push(["submitted", "Sent"], ["provider_confirmed", "Provider confirmed"]);
-  rungs.push(["completed", "Done"]);
-  return rungs;
-}
-
-function statusBadge(status) {
-  if (status === "completed") return "badge-success";
-  if (status === "skipped" || status === "cancelled") return "badge-neutral";
-  if (status === "failed") return "badge-warning";
-  if (status === "awaiting_approval" || status === "submitted") return "badge-warning";
-  return "badge-primary";
-}
-
-function StatusLadder({ step }) {
-  const rungs = ladderFor(step);
-  const order = ["proposed", "awaiting_approval", "approved", "submitted", "provider_confirmed", "completed"];
-  const currentIdx = order.indexOf(step.status);
-  if (["failed", "cancelled", "skipped"].includes(step.status)) {
-    return <span className={`badge ${statusBadge(step.status)}`}>{step.status.toUpperCase()}</span>;
-  }
-  return (
-    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.25rem" }} aria-label={`Status: ${step.status}`}>
-      {rungs.map(([key, label], i) => {
-        const reached = order.indexOf(key) <= currentIdx;
-        const isCurrent = key === step.status;
-        return (
-          <span key={key} style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
-            <span
-              className={`badge ${reached ? (key === "completed" ? "badge-success" : "badge-primary") : "badge-neutral"}`}
-              style={{ fontWeight: isCurrent ? 800 : 500, opacity: reached ? 1 : 0.55, outline: isCurrent ? "2px solid currentColor" : "none" }}
-            >
-              {label}
-            </span>
-            {i < rungs.length - 1 && <ArrowRight size={12} aria-hidden="true" style={{ opacity: 0.5 }} />}
-          </span>
-        );
-      })}
-    </div>
-  );
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 export default function JourneysPage() {
   const { t, preferred_language: lang } = useAccessibility();
-  const { user } = useAuth();
-  const { speak, ttsSupported } = useSpeech();
+  const navigate = useNavigate();
 
-  const [requestText, setRequestText] = useState("");
-  const [intent, setIntent] = useState(null);
-  const [draft, setDraft] = useState(null);
+  const [activeTab, setActiveTab] = useState("universal"); // universal | visit
+  const [dashboard, setDashboard] = useState({
+    total_journeys: 0,
+    active_journeys: 0,
+    paused_journeys: 0,
+    completed_journeys: 0,
+    total_tasks: 0,
+    pending_tasks: 0,
+    completed_tasks: 0,
+    overall_progress: 0,
+    counts_by_category: {},
+  });
+  const [categories, setCategories] = useState([]);
   const [journeys, setJourneys] = useState([]);
-  const [workload, setWorkload] = useState([]);
-  const [linkedElders, setLinkedElders] = useState([]);
-  const [ownerId, setOwnerId] = useState(null);
+  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState({
+    title: "",
+    category: "medical_care",
+    description: "",
+    start_date: todayIso(),
+    end_date: "",
+    reminders_enabled: true,
+    preferred_time: "09:00",
+    frequency: "daily",
+    escalate_missed_medication: false,
+  });
+  const [createdPreview, setCreatedPreview] = useState(null);
   const [listening, setListening] = useState(false);
-  const [rescheduleFor, setRescheduleFor] = useState(null);
-  const [rescheduleAt, setRescheduleAt] = useState("");
   const recognitionRef = useRef(null);
 
-  const isCaregiverView = ownerId && user && ownerId !== user.id;
-  const params = isCaregiverView ? { owner_user_id: ownerId } : undefined;
+  const SpeechRecognitionCtor =
+    typeof window !== "undefined" ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
 
-  const SpeechRecognitionCtor = typeof window !== "undefined" ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
-
-  const load = useCallback(async () => {
+  const loadData = useCallback(async () => {
     try {
-      const [jRes, wRes] = await Promise.all([api.get("/journeys", { params }), api.get("/journeys/workload", { params })]);
+      const [dashRes, catRes, jRes] = await Promise.all([
+        api.get("/v1/care-journeys/dashboard"),
+        api.get("/v1/care-journeys/categories"),
+        api.get("/v1/care-journeys", {
+          params: {
+            ...(selectedCategory !== "all" ? { category: selectedCategory } : {}),
+            ...(statusFilter !== "all" ? { status: statusFilter } : {}),
+          },
+        }),
+      ]);
+      setDashboard(dashRes.data);
+      setCategories(catRes.data);
       setJourneys(jRes.data);
-      setWorkload(wRes.data);
+      setError("");
     } catch (err) {
-      setError(err.response?.data?.detail || "Could not load care journeys.");
+      setError(err.response?.data?.detail || "Could not load Care Journeys.");
+    } finally {
+      setLoading(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ownerId]);
+  }, [selectedCategory, statusFilter]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    loadData();
+  }, [loadData]);
 
-  useEffect(() => {
-    api
-      .get("/family/linked-elders")
-      .then((res) => setLinkedElders(res.data || []))
-      .catch(() => setLinkedElders([]));
-  }, []);
-
-  const say = (text) => {
-    if (ttsSupported && text) speak(text, lang === "te" ? "te" : "en");
-  };
-
-  const startListening = () => {
+  const startVoiceInput = () => {
     if (!SpeechRecognitionCtor) return;
     const rec = new SpeechRecognitionCtor();
     rec.lang = lang === "te" ? "te-IN" : "en-IN";
@@ -175,7 +104,7 @@ export default function JourneysPage() {
     rec.onresult = (ev) => {
       let text = "";
       for (let i = 0; i < ev.results.length; i += 1) text += ev.results[i][0].transcript;
-      setRequestText(text.trim());
+      setForm((prev) => ({ ...prev, description: text.trim() }));
     };
     rec.onerror = () => setListening(false);
     rec.onend = () => setListening(false);
@@ -183,493 +112,535 @@ export default function JourneysPage() {
     rec.start();
   };
 
-  const understand = async (e) => {
-    e?.preventDefault();
-    if (!requestText.trim()) return;
+  const openCreateWithCategory = (slug) => {
+    setForm((prev) => ({ ...prev, category: slug || prev.category }));
+    setCreateOpen(true);
+    setCreatedPreview(null);
+    setError("");
+    setNotice("");
+  };
+
+  const handleCreateAndGenerate = async (e) => {
+    e.preventDefault();
+    if (!form.title.trim() || !form.description.trim() || busy) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const res = await api.post("/journeys/understand", { request_text: requestText.trim() }, { params });
-      setIntent(res.data);
-      setDraft({
-        journey_type: res.data.journey_type || "appointment",
-        appointment_at: toLocalInput(res.data.appointment_at),
-        location_name: res.data.location_name || "",
-        purpose: res.data.purpose || "",
-        needs_transport: res.data.needs_transport,
-        needs_companion: res.data.needs_companion,
-      });
-      say(res.data.questions.length ? res.data.questions.join(" ") : res.data.readback);
-    } catch (err) {
-      setError(err.response?.data?.detail || "Could not understand the request.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const draftMissing = () => {
-    if (!draft) return [];
-    const missing = [];
-    if (draft.journey_type === "appointment") {
-      if (!draft.appointment_at) missing.push(t("date & time", "తేదీ & సమయం"));
-      if (!draft.location_name.trim()) missing.push(t("hospital / clinic", "ఆసుపత్రి"));
-    } else if (!draft.purpose.trim()) {
-      missing.push(t("medicine name", "మందు పేరు"));
-    }
-    return missing;
-  };
-
-  const createPlan = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      const res = await api.post(
-        "/journeys",
-        {
-          request_text: requestText.trim(),
-          journey_type: draft.journey_type,
-          appointment_at: draft.appointment_at ? new Date(draft.appointment_at).toISOString() : null,
-          location_name: draft.location_name.trim() || null,
-          purpose: draft.purpose.trim() || null,
-          needs_transport: draft.needs_transport,
-          needs_companion: draft.needs_companion,
-          extraction_source: intent?.missing_fields?.length ? "user" : intent?.extraction_source || "user",
-          idempotency_key: `${requestText.trim().slice(0, 40)}|${draft.appointment_at}|${draft.location_name}`.slice(0, 80),
+      const idemKey = `cj-${form.category}-${form.title.trim().slice(0, 24)}-${form.start_date}`.slice(0, 80);
+      const { data: created } = await api.post("/v1/care-journeys", {
+        title: form.title.trim(),
+        description: form.description.trim(),
+        category: form.category,
+        start_date: form.start_date || null,
+        end_date: form.end_date || null,
+        reminder_preferences: {
+          enabled: form.reminders_enabled,
+          preferred_time: form.preferred_time,
+          frequency: form.frequency,
+          escalate_missed_medication: form.escalate_missed_medication,
         },
-        { params }
+        idempotency_key: idemKey,
+        auto_generate_plan: false,
+      });
+
+      const { data: planRes } = await api.post(`/v1/care-journeys/${created.id}/generate-plan`, {
+        regenerate: false,
+        allow_demo_fallback: true,
+      });
+
+      setCreatedPreview(planRes);
+      setNotice(
+        planRes.notice ||
+          (planRes.ai_generated
+            ? "AI Care Plan generated using Gemini and saved to your dashboard."
+            : "Starter Care Plan generated and saved.")
       );
-      setNotice(t(`Plan created with ${res.data.steps.length} steps.`, `${res.data.steps.length} దశలతో ప్లాన్ సిద్ధం.`));
-      say(res.data.next_action || "");
-      setIntent(null);
-      setDraft(null);
-      setRequestText("");
-      load();
+      setCreateOpen(false);
+      setForm({
+        title: "",
+        category: form.category,
+        description: "",
+        start_date: todayIso(),
+        end_date: "",
+        reminders_enabled: true,
+        preferred_time: "09:00",
+        frequency: "daily",
+        escalate_missed_medication: false,
+      });
+      window.dispatchEvent(new Event("saathi-notifications-updated"));
+      loadData();
     } catch (err) {
-      setError(err.response?.data?.detail || "Could not create the plan.");
+      setError(err.response?.data?.detail || "Could not create Care Journey or generate AI plan.");
+      loadData();
     } finally {
       setBusy(false);
     }
   };
 
-  const act = async (journey, step, action) => {
-    let note = null;
-    if (NOTE_ACTIONS.has(action)) {
-      const prompt =
-        action === "complete"
-          ? t("How do you know it's done? (optional, e.g. 'Clinic confirmed on phone')", "ఎలా పూర్తైంది? (ఐచ్ఛికం)")
-          : t("Reason (optional)", "కారణం (ఐచ్ఛికం)");
-      note = window.prompt(prompt);
-      if (note === null) return;
-    }
+  const handleQuickStatus = async (journey, nextStatus) => {
     setError("");
     try {
-      await api.post(`/journeys/${journey.id}/steps/${step.id}/actions`, { action, note: note || null }, { params });
-      load();
+      await api.put(`/v1/care-journeys/${journey.id}`, { status: nextStatus });
+      setNotice(`"${journey.title}" is now ${nextStatus}.`);
+      loadData();
     } catch (err) {
-      setError(err.response?.data?.detail || "That action isn't allowed right now.");
+      setError(err.response?.data?.detail || "Could not update journey status.");
     }
   };
 
-  const proposeReschedule = async (journey) => {
-    if (!rescheduleAt) return;
-    setError("");
+  const handleDelete = async (journey) => {
+    if (!window.confirm(`Delete Care Journey "${journey.title}"?`)) return;
     try {
-      await api.post(`/journeys/${journey.id}/reschedule`, { new_appointment_at: new Date(rescheduleAt).toISOString() }, { params });
-      setRescheduleFor(null);
-      setRescheduleAt("");
-      load();
+      await api.delete(`/v1/care-journeys/${journey.id}`);
+      if (createdPreview?.journey?.id === journey.id) setCreatedPreview(null);
+      loadData();
     } catch (err) {
-      setError(err.response?.data?.detail || "Could not propose the change.");
+      setError(err.response?.data?.detail || "Could not delete journey.");
     }
   };
 
-  const decide = async (journey, proposal, decision) => {
-    try {
-      await api.post(`/journeys/${journey.id}/proposals/${proposal.id}/decision`, { decision }, { params });
-      setNotice(decision === "apply" ? t("Plan updated.", "ప్లాన్ నవీకరించబడింది.") : t("Kept the original plan.", "పాత ప్లాన్ ఉంచాం."));
-      load();
-    } catch (err) {
-      setError(err.response?.data?.detail || "Could not apply the change.");
-    }
-  };
-
-  const cancelJourney = async (journey) => {
-    if (!window.confirm(t(`Cancel "${journey.title}" and all its open steps?`, `"${journey.title}" రద్దు చేయాలా?`))) return;
-    try {
-      await api.post(`/journeys/${journey.id}/cancel`, null, { params });
-      load();
-    } catch (err) {
-      setError(err.response?.data?.detail || "Could not cancel.");
-    }
-  };
-
-  const missing = draftMissing();
+  const activeCategoryObj = categories.find((c) => c.slug === form.category);
 
   return (
     <div>
-      <div style={{ marginBottom: "1.25rem" }}>
-        <h1 style={{ margin: "0 0 0.25rem", fontSize: "1.5rem" }}>
-          <Route size={22} style={{ verticalAlign: "text-bottom", marginRight: "0.4rem" }} />
-          {t("Care Journeys", "కేర్ ప్రయాణాలు")}
-        </h1>
-        <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.92rem" }}>
-          {t(
-            "Say what you need once. SAATHI plans every step, asks the right person, waits for your OK, and shows what actually happened.",
-            "మీకు కావలసింది ఒక్కసారి చెప్పండి. SAATHI ప్రతి దశను ప్లాన్ చేసి, సరైన వ్యక్తిని అడిగి, మీ అనుమతి కోసం వేచి ఉంటుంది."
-          )}
-        </p>
-      </div>
-
-      {linkedElders.length > 0 && (
-        <div className="card" style={{ marginBottom: "1rem", display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}>
-          <Users size={18} aria-hidden="true" />
-          <label className="form-label" htmlFor="jr-owner" style={{ margin: 0 }}>
-            {t("Viewing journeys for", "ఎవరి ప్రయాణాలు")}
-          </label>
-          <select
-            id="jr-owner"
-            className="form-control"
-            style={{ maxWidth: 320 }}
-            value={ownerId || ""}
-            onChange={(e) => setOwnerId(e.target.value ? Number(e.target.value) : null)}
-          >
-            <option value="">{t("Myself", "నేను")}</option>
-            {linkedElders
-              .filter((l) => (l.active_scopes || []).includes("tasks"))
-              .map((l) => (
-                <option key={l.owner_user_id} value={l.owner_user_id}>
-                  {l.owner_name} ({l.role})
-                </option>
-              ))}
-          </select>
-        </div>
-      )}
-
-      {notice && <div className="alert alert-success">{notice}</div>}
-      {error && <div className="alert alert-error" role="alert">{error}</div>}
-
-      {/* 1. Request */}
-      <div className="card" style={{ marginBottom: "1.25rem" }}>
-        <h3 className="card-title" style={{ marginBottom: "0.75rem" }}>
-          <Sparkles size={18} style={{ verticalAlign: "text-bottom", marginRight: "0.4rem" }} />
-          {t("What do you need help with?", "మీకు ఏ సహాయం కావాలి?")}
-        </h3>
-        <form onSubmit={understand}>
-          <label className="sr-only" htmlFor="jr-text">{t("Your request", "మీ అభ్యర్థన")}</label>
-          <textarea
-            id="jr-text"
-            className="form-control"
-            rows={3}
-            style={{ fontSize: "1.1rem" }}
-            value={requestText}
-            onChange={(e) => setRequestText(e.target.value)}
-            placeholder={t("e.g. I have a hospital appointment tomorrow at 10. I need a ride.", "ఉదా: రేపు 10 గంటలకు ఆసుపత్రి అపాయింట్‌మెంట్, ఆటో కావాలి")}
-          />
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.75rem" }}>
-            <button type="submit" className="btn btn-primary elderly-btn" disabled={busy || !requestText.trim()}>
-              {busy ? t("Thinking…", "ఆలోచిస్తోంది…") : t("Plan it", "ప్లాన్ చేయి")}
-            </button>
-            {SpeechRecognitionCtor && (
-              <button
-                type="button"
-                className="btn btn-secondary elderly-btn"
-                onClick={listening ? () => recognitionRef.current?.stop() : startListening}
-                aria-pressed={listening}
-              >
-                <Mic size={18} /> {listening ? t("Listening… tap to stop", "వింటోంది…") : t("Speak", "మాట్లాడండి")}
-              </button>
+      {/* Page Header */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "flex-end",
+          flexWrap: "wrap",
+          gap: "1rem",
+          marginBottom: "1.25rem",
+        }}
+      >
+        <div>
+          <h1 style={{ margin: "0 0 0.25rem", fontSize: "1.55rem" }}>
+            <RouteIcon size={22} style={{ verticalAlign: "text-bottom", marginRight: "0.45rem" }} />
+            {t("Universal AI Care Journeys", "యూనివర్సల్ AI కేర్ ప్రయాణాలు")}
+          </h1>
+          <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.92rem" }}>
+            {t(
+              "Create personalized AI-powered care plans for medical care, medications, mental wellness, daily living, elderly care, personal goals, and caregiver support.",
+              "వైద్య సంరక్షణ, మందులు, మానసిక ఆరోగ్యం, దినచర్య, పెద్దల సంరక్షణ మరియు కుటుంబ సహాయం కోసం AI ప్లాన్‌లు రూపొందించండి."
             )}
-          </div>
-          <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", marginTop: "0.75rem" }}>
-            {EXAMPLES.map((ex) => (
-              <button key={ex} type="button" className="btn btn-ghost btn-sm" onClick={() => setRequestText(ex)}>
-                {ex}
-              </button>
-            ))}
-          </div>
-        </form>
+          </p>
+        </div>
+
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${activeTab === "universal" ? "btn-primary" : "btn-secondary"}`}
+            onClick={() => setActiveTab("universal")}
+          >
+            <Sparkles size={15} />
+            <span>{t("Care Journeys", "కేర్ ప్రయాణాలు")}</span>
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${activeTab === "visit" ? "btn-primary" : "btn-secondary"}`}
+            onClick={() => setActiveTab("visit")}
+          >
+            <Calendar size={15} />
+            <span>{t("Visit & Ride Coordinator", "ఆసుపత్రి & రవాణా")}</span>
+          </button>
+          {activeTab === "universal" && (
+            <button
+              type="button"
+              className="btn btn-teal btn-sm"
+              onClick={() => openCreateWithCategory(selectedCategory !== "all" ? selectedCategory : "medical_care")}
+            >
+              <Plus size={16} />
+              <span>{t("Create New Journey", "కొత్త ప్రయాణం సృష్టించండి")}</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* 2. Read-back & clarification */}
-      {intent && draft && (
-        <div className="card confirmation-card" style={{ marginBottom: "1.25rem" }}>
-          <div className="card-header">
-            <h3 className="card-title">{t("Is this right?", "ఇది సరైనదేనా?")}</h3>
-            <span className="badge badge-neutral" title="How the request was understood">
-              {intent.extraction_source === "llm" ? t("AI understood", "AI అర్థం చేసుకుంది") : t("Keyword parser", "కీవర్డ్ పార్సర్")}
-            </span>
+      {activeTab === "visit" ? (
+        <VisitCoordinatorPanel />
+      ) : (
+        <>
+          {notice && <div className="alert alert-success">{notice}</div>}
+          {error && <div className="alert alert-error" role="alert">{error}</div>}
+
+          {/* Main Dashboard Stats */}
+          <div className="grid-5" style={{ marginBottom: "1.25rem" }}>
+            <div className="card">
+              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Total Care Journeys</div>
+              <div style={{ fontSize: "1.6rem", fontWeight: 700, color: "var(--primary)" }}>{dashboard.total_journeys}</div>
+            </div>
+            <div className="card">
+              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Active Journeys</div>
+              <div style={{ fontSize: "1.6rem", fontWeight: 700, color: "var(--teal)" }}>{dashboard.active_journeys}</div>
+            </div>
+            <div className="card">
+              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Completed Journeys</div>
+              <div style={{ fontSize: "1.6rem", fontWeight: 700, color: "var(--success)" }}>{dashboard.completed_journeys}</div>
+            </div>
+            <div className="card">
+              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Pending Tasks</div>
+              <div style={{ fontSize: "1.6rem", fontWeight: 700, color: "var(--warning)" }}>{dashboard.pending_tasks}</div>
+            </div>
+            <div className="card">
+              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Overall Progress</div>
+              <div style={{ fontSize: "1.6rem", fontWeight: 700 }}>{dashboard.overall_progress}%</div>
+              <div className="progress-track" style={{ marginTop: "0.35rem" }}>
+                <div className="progress-fill" style={{ width: `${dashboard.overall_progress}%` }} />
+              </div>
+            </div>
           </div>
-          {intent.readback && <p style={{ fontSize: "1.1rem", fontWeight: 600 }}>{intent.readback}</p>}
-          {intent.questions.length > 0 && (
-            <div className="alert alert-info" style={{ fontSize: "1.05rem" }}>
-              {intent.questions.map((q) => (
-                <div key={q}>❓ {q}</div>
-              ))}
-              {ttsSupported && (
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => say(intent.questions.join(" "))}>
-                  <Volume2 size={14} /> {t("Read aloud", "చదివి వినిపించు")}
+
+          {/* Create Care Journey Form */}
+          {createOpen && (
+            <div className="card confirmation-card" style={{ marginBottom: "1.25rem" }}>
+              <div className="card-header">
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                  <Sparkles size={19} color="var(--primary)" />
+                  <h3 className="card-title">{t("Create New Care Journey", "కొత్త కేర్ ప్రయాణం సృష్టించండి")}</h3>
+                </div>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCreateOpen(false)}>
+                  Close
+                </button>
+              </div>
+
+              <form onSubmit={handleCreateAndGenerate}>
+                <div className="grid-2" style={{ gap: "0.75rem" }}>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="cj-title">Journey Title</label>
+                    <input
+                      id="cj-title"
+                      type="text"
+                      className="form-control"
+                      required
+                      placeholder="e.g., Father's Daily Care & Appointments"
+                      value={form.title}
+                      onChange={(e) => setForm({ ...form, title: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="cj-category">Care Category</label>
+                    <select
+                      id="cj-category"
+                      className="form-control"
+                      value={form.category}
+                      onChange={(e) => setForm({ ...form, category: e.target.value })}
+                    >
+                      {categories.map((c) => (
+                        <option key={c.slug} value={c.slug}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label" htmlFor="cj-desc">Describe what assistance is needed</label>
+                  <textarea
+                    id="cj-desc"
+                    className="form-control"
+                    rows={3}
+                    required
+                    placeholder="Describe your care goals, routine needs, schedules, or support preferences..."
+                    value={form.description}
+                    onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  />
+                  <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", marginTop: "0.45rem" }}>
+                    {SpeechRecognitionCtor && (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={listening ? () => recognitionRef.current?.stop() : startVoiceInput}>
+                        <Mic size={14} /> {listening ? "Listening..." : "Speak"}
+                      </button>
+                    )}
+                    {(activeCategoryObj?.sample_prompts || []).map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setForm((prev) => ({ ...prev, description: prompt, title: prev.title || `${activeCategoryObj.name} Plan` }))}
+                      >
+                        Try: &ldquo;{prompt.slice(0, 58)}...&rdquo;
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid-4" style={{ gap: "0.75rem" }}>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="cj-start">Start Date</label>
+                    <input
+                      id="cj-start"
+                      type="date"
+                      className="form-control"
+                      value={form.start_date}
+                      onChange={(e) => setForm({ ...form, start_date: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="cj-end">End Date (optional)</label>
+                    <input
+                      id="cj-end"
+                      type="date"
+                      className="form-control"
+                      value={form.end_date}
+                      onChange={(e) => setForm({ ...form, end_date: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="cj-time">Preferred Reminder Time</label>
+                    <input
+                      id="cj-time"
+                      type="time"
+                      className="form-control"
+                      value={form.preferred_time}
+                      onChange={(e) => setForm({ ...form, preferred_time: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="cj-freq">Reminder Frequency</label>
+                    <select
+                      id="cj-freq"
+                      className="form-control"
+                      value={form.frequency}
+                      onChange={(e) => setForm({ ...form, frequency: e.target.value })}
+                    >
+                      <option value="daily">Daily</option>
+                      <option value="weekly">Weekly</option>
+                      <option value="once">One-time</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", gap: "1.25rem", flexWrap: "wrap", marginBottom: "1rem" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontSize: "0.9rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={form.reminders_enabled}
+                      onChange={(e) => setForm({ ...form, reminders_enabled: e.target.checked })}
+                    />
+                    <span>Sync tasks with SAATHI Reminders</span>
+                  </label>
+                  {(form.category === "medication_care" || form.category === "elderly_care" || form.category === "medical_care") && (
+                    <label style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontSize: "0.9rem" }}>
+                      <input
+                        type="checkbox"
+                        checked={form.escalate_missed_medication}
+                        onChange={(e) => setForm({ ...form, escalate_missed_medication: e.target.checked })}
+                      />
+                      <span>Notify consented trusted contacts if a medication reminder is missed</span>
+                    </label>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
+                    <Sparkles size={16} />
+                    <span>{busy ? "Generating AI Care Plan..." : "Generate AI Care Plan"}</span>
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => setCreateOpen(false)} disabled={busy}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Newly Generated Plan Preview */}
+          {createdPreview?.journey && (
+            <div className="card" style={{ marginBottom: "1.25rem", borderColor: "var(--teal)", borderWidth: "2px" }}>
+              <div className="card-header" style={{ flexWrap: "wrap" }}>
+                <div>
+                  <span className="badge badge-teal" style={{ marginBottom: "0.35rem" }}>
+                    {createdPreview.ai_generated ? "Gemini AI Care Plan" : "Demo Starter Care Plan"}
+                  </span>
+                  <h3 className="card-title">{createdPreview.journey.title}</h3>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => navigate(`/journeys/${createdPreview.journey.id}`)}
+                >
+                  <span>Open Full Journey</span>
+                  <ArrowRight size={14} />
+                </button>
+              </div>
+              {createdPreview.journey.ai_plan?.overview && (
+                <p style={{ marginTop: 0, fontSize: "0.92rem" }}>{createdPreview.journey.ai_plan.overview}</p>
+              )}
+              <div className="item-list">
+                {createdPreview.journey.tasks.map((task) => (
+                  <div key={task.id} className="item-row">
+                    <div>
+                      <strong>{task.title}</strong>
+                      {task.description && <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>{task.description}</div>}
+                    </div>
+                    <span className="badge badge-primary">{task.reminder_time || task.frequency}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Category Selection Cards */}
+          <div style={{ marginBottom: "1.5rem" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
+              <h2 style={{ margin: 0, fontSize: "1.15rem" }}>{t("Care Categories", "సంరక్షణ వర్గాలు")}</h2>
+              {selectedCategory !== "all" && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedCategory("all")}>
+                  Show All Categories
                 </button>
               )}
             </div>
-          )}
-          {intent.validation_notes.map((n) => (
-            <div key={n} className="alert alert-warning">{n}</div>
-          ))}
 
-          <div className="grid-2" style={{ gap: "0.75rem" }}>
-            <div className="form-group">
-              <label className="form-label" htmlFor="jr-type">{t("Type", "రకం")}</label>
-              <select id="jr-type" className="form-control" value={draft.journey_type} onChange={(e) => setDraft({ ...draft, journey_type: e.target.value })}>
-                <option value="appointment">{t("Doctor / hospital visit", "డాక్టర్ / ఆసుపత్రి")}</option>
-                <option value="refill">{t("Medicine refill", "మందుల రీఫిల్")}</option>
-              </select>
-            </div>
-            {draft.journey_type === "appointment" && (
-              <div className="form-group">
-                <label className="form-label" htmlFor="jr-at">{t("Date & time", "తేదీ & సమయం")}</label>
-                <input id="jr-at" type="datetime-local" className="form-control" value={draft.appointment_at} onChange={(e) => setDraft({ ...draft, appointment_at: e.target.value })} />
-              </div>
-            )}
-            {draft.journey_type === "appointment" && (
-              <div className="form-group">
-                <label className="form-label" htmlFor="jr-loc">{t("Hospital / clinic", "ఆసుపత్రి / క్లినిక్")}</label>
-                <input id="jr-loc" className="form-control" value={draft.location_name} onChange={(e) => setDraft({ ...draft, location_name: e.target.value })} />
-              </div>
-            )}
-            <div className="form-group">
-              <label className="form-label" htmlFor="jr-purpose">
-                {draft.journey_type === "refill" ? t("Medicine name", "మందు పేరు") : t("Purpose (optional)", "ఉద్దేశ్యం")}
-              </label>
-              <input id="jr-purpose" className="form-control" value={draft.purpose} onChange={(e) => setDraft({ ...draft, purpose: e.target.value })} />
-            </div>
-          </div>
-          {draft.journey_type === "appointment" && (
-            <div style={{ display: "flex", gap: "1.25rem", flexWrap: "wrap", margin: "0.5rem 0 1rem", fontSize: "1.05rem" }}>
-              <label>
-                <input type="checkbox" checked={draft.needs_transport} onChange={(e) => setDraft({ ...draft, needs_transport: e.target.checked })} />{" "}
-                <Car size={16} /> {t("I need a ride", "నాకు వాహనం కావాలి")}
-              </label>
-              <label>
-                <input type="checkbox" checked={draft.needs_companion} onChange={(e) => setDraft({ ...draft, needs_companion: e.target.checked })} />{" "}
-                <HeartHandshake size={16} /> {t("Someone to come with me", "నాతో ఎవరైనా రావాలి")}
-              </label>
-            </div>
-          )}
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-            <button type="button" className="btn btn-primary elderly-btn" disabled={busy || missing.length > 0} onClick={createPlan}>
-              <CheckCircle2 size={18} /> {t("Yes, make the plan", "అవును, ప్లాన్ చేయి")}
-            </button>
-            <button type="button" className="btn btn-ghost elderly-btn" onClick={() => { setIntent(null); setDraft(null); }}>
-              {t("Start over", "మళ్ళీ మొదలు")}
-            </button>
-          </div>
-          {missing.length > 0 && (
-            <p style={{ color: "var(--text-secondary)", marginTop: "0.5rem" }}>
-              {t("Still needed:", "ఇంకా కావాలి:")} {missing.join(", ")}
-            </p>
-          )}
-          <p style={{ fontSize: "0.82rem", color: "var(--text-secondary)", marginTop: "0.5rem" }}>
-            <Lock size={12} /> {t("Nothing is booked or sent until you approve each step.", "మీరు ఆమోదించే వరకు ఏదీ బుక్ చేయబడదు.")}
-          </p>
-        </div>
-      )}
-
-      {/* 3. Journeys */}
-      {journeys.length === 0 && !intent && (
-        <div className="card" style={{ color: "var(--text-secondary)" }}>
-          {t("No care journeys yet. Describe a visit or refill above to start one.", "ఇంకా ప్రయాణాలు లేవు.")}
-        </div>
-      )}
-
-      {journeys.map((j) => {
-        const pending = j.proposals.find((p) => p.status === "pending");
-        const pct = j.progress.total ? Math.round(((j.progress.completed + j.progress.skipped) / j.progress.total) * 100) : 0;
-        const open = !["completed", "cancelled"].includes(j.status);
-        return (
-          <div key={j.id} className="card" style={{ marginBottom: "1.25rem" }}>
-            <div className="card-header" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
-              <div>
-                <h3 className="card-title" style={{ margin: 0 }}>{j.title}</h3>
-                <div style={{ color: "var(--text-secondary)", fontSize: "0.9rem" }}>
-                  {j.appointment_at && (
-                    <>
-                      <CalendarClock size={14} style={{ verticalAlign: "text-bottom" }} /> {fmt(j.appointment_at)} ·{" "}
-                    </>
-                  )}
-                  “{j.request_text}”
-                </div>
-              </div>
-              <span className={`badge ${statusBadge(j.status)}`}>{j.status.replace("_", " ").toUpperCase()}</span>
-            </div>
-
-            <div className="progress-track" aria-label={`${pct}% done`} style={{ margin: "0.5rem 0" }}>
-              <div className="progress-fill" style={{ width: `${pct}%` }} />
-            </div>
-            <div style={{ fontSize: "0.9rem", marginBottom: "0.75rem" }}>
-              {j.progress.completed}/{j.progress.total} {t("done", "పూర్తి")}
-              {j.progress.failed > 0 && <> · <span style={{ color: "var(--danger, #b42318)" }}>{j.progress.failed} {t("failed", "విఫలం")}</span></>}
-              {j.next_action && (
-                <div style={{ marginTop: "0.35rem", fontWeight: 600 }}>
-                  👉 {j.next_action}
-                </div>
-              )}
-            </div>
-
-            {pending && (
-              <div className="alert alert-warning" style={{ marginBottom: "1rem" }}>
-                <strong>
-                  <RefreshCw size={16} style={{ verticalAlign: "text-bottom" }} /> {t("Appointment time changed", "అపాయింట్‌మెంట్ సమయం మారింది")}: {fmt(pending.old_value)} → {fmt(pending.new_value)}
-                </strong>
-                <p style={{ margin: "0.35rem 0" }}>{t("These parts of your plan are affected. Nothing has changed yet:", "ఇవి ప్రభావితమవుతాయి. ఇంకా ఏదీ మారలేదు:")}</p>
-                <ul style={{ margin: "0 0 0.5rem 1.1rem" }}>
-                  {pending.impacts.map((imp) => (
-                    <li key={imp.step_key}>
-                      <strong>{imp.title}</strong> — {imp.effect}
-                      {imp.change && imp.change !== "—" && <span style={{ color: "var(--text-secondary)" }}> ({imp.change})</span>}
-                    </li>
-                  ))}
-                </ul>
-                <div style={{ display: "flex", gap: "0.5rem" }}>
-                  <button type="button" className="btn btn-primary" onClick={() => decide(j, pending, "apply")}>{t("Apply these changes", "మార్పులు వర్తింపజేయి")}</button>
-                  <button type="button" className="btn btn-ghost" onClick={() => decide(j, pending, "reject")}>{t("Keep old plan", "పాత ప్లాన్ ఉంచు")}</button>
-                </div>
-              </div>
-            )}
-
-            <ol style={{ listStyle: "none", padding: 0, margin: 0 }}>
-              {j.steps.map((s, idx) => {
-                const Icon = STEP_ICONS[s.step_type] || ClipboardCheck;
-                const dim = s.blocked_by.length > 0 && !["completed", "skipped", "cancelled", "failed"].includes(s.status);
+            <div className="category-grid">
+              {categories.map((cat) => {
+                const Icon = getCategoryIcon(cat.icon);
+                const count = dashboard.counts_by_category?.[cat.slug] || 0;
+                const isSelected = selectedCategory === cat.slug;
                 return (
-                  <li
-                    key={s.id}
-                    style={{
-                      borderLeft: `4px solid ${s.status === "completed" ? "var(--success, #16a34a)" : s.status === "failed" ? "var(--danger, #b42318)" : "var(--border, #d0d5dd)"}`,
-                      padding: "0.6rem 0 0.9rem 0.9rem",
-                      marginLeft: "0.5rem",
-                      opacity: dim ? 0.7 : 1,
+                  <div
+                    key={cat.slug}
+                    className={`category-card ${isSelected ? "selected" : ""}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelectedCategory(isSelected ? "all" : cat.slug)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedCategory(isSelected ? "all" : cat.slug);
+                      }
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
-                      <div style={{ fontWeight: 700, fontSize: "1.05rem" }}>
-                        <Icon size={18} style={{ verticalAlign: "text-bottom", marginRight: "0.35rem" }} aria-hidden="true" />
-                        {idx + 1}. {s.title}
-                        {s.is_simulated && (
-                          <span className="badge badge-warning" style={{ marginLeft: "0.4rem" }} title="No real booking or message is made">
-                            <FlaskConical size={12} /> {t("SIMULATED", "సిమ్యులేషన్")}
-                          </span>
-                        )}
-                        {s.needs_reconfirmation && <span className="badge badge-warning" style={{ marginLeft: "0.4rem" }}>{t("Re-confirm", "మళ్ళీ నిర్ధారించండి")}</span>}
+                    <div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
+                        <div style={{ padding: "0.45rem", borderRadius: "var(--radius-sm)", background: cat.color === "teal" ? "var(--teal-soft)" : "var(--primary-soft)", color: cat.color === "teal" ? "var(--teal)" : "var(--primary)" }}>
+                          <Icon size={20} />
+                        </div>
+                        <span className="badge badge-neutral">{count} {count === 1 ? "journey" : "journeys"}</span>
                       </div>
-                      {s.due_at && <span style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>{t("By", "లోపు")} {fmt(s.due_at)}</span>}
-                    </div>
-                    {s.detail && <div style={{ fontSize: "0.92rem", color: "var(--text-secondary)", margin: "0.2rem 0 0.4rem" }}>{s.detail}</div>}
-                    <StatusLadder step={s} />
-
-                    <div style={{ fontSize: "0.88rem", marginTop: "0.4rem", display: "grid", gap: "0.15rem" }}>
-                      {s.owner_name && (
-                        <div>
-                          <HeartHandshake size={13} /> {s.owner_name} — <strong>{s.owner_status}</strong>
-                          {s.owner_status === "offered" && s.offer_expires_at && <> ({t("answer by", "జవాబు లోపు")} {fmt(s.offer_expires_at)})</>}
-                        </div>
-                      )}
-                      {s.provider_name && (
-                        <div>
-                          <Car size={13} /> {s.provider_name} · {s.estimated_cost} · {s.cancellation_policy}
-                          {s.provider_reference && <> · Ref {s.provider_reference}</>}
-                        </div>
-                      )}
-                      {s.blocked_by.length > 0 && !["completed", "skipped", "cancelled"].includes(s.status) && (
-                        <div style={{ color: "var(--text-secondary)" }}>
-                          <Lock size={13} /> {t("After:", "తర్వాత:")} {s.blocked_by.map((k) => j.steps.find((x) => x.step_key === k)?.title || k).join(", ")}
-                        </div>
-                      )}
-                      {s.waiting_on && !s.blocked_by.length && <div style={{ fontWeight: 600 }}>⏳ {s.waiting_on}</div>}
-                      {s.verified_by && <div style={{ color: "var(--success, #16a34a)" }}><CheckCircle2 size={13} /> {t("Confirmed by", "నిర్ధారించినవారు")} {s.verified_by}{s.verification_note ? ` — ${s.verification_note}` : ""}</div>}
-                      {!s.verified_by && s.verification_note && <div style={{ color: "var(--text-secondary)" }}>{s.verification_note}</div>}
-                      {s.failure_reason && <div style={{ color: "var(--danger, #b42318)" }}><AlertTriangle size={13} /> {s.failure_reason}</div>}
-                      {s.exception_options.length > 0 && (
-                        <div>
-                          {t("What you can do:", "మీరు చేయగలిగేది:")}
-                          <ul style={{ margin: "0.15rem 0 0 1.1rem" }}>
-                            {s.exception_options.map((o) => <li key={o}>{o}</li>)}
-                          </ul>
-                        </div>
-                      )}
+                      <div style={{ fontWeight: 700, fontSize: "1rem", marginBottom: "0.25rem" }}>{cat.name}</div>
+                      <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>{cat.description}</div>
                     </div>
 
-                    {s.allowed_actions.length > 0 && (
-                      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", marginTop: "0.5rem" }}>
-                        {s.allowed_actions.map((a) => {
-                          const meta = ACTION_LABELS[a] || { en: a, te: a, cls: "btn-ghost" };
-                          return (
-                            <button key={a} type="button" className={`btn btn-sm ${meta.cls}`} onClick={() => act(j, s, a)}>
-                              {t(meta.en, meta.te)}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </li>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openCreateWithCategory(cat.slug);
+                      }}
+                    >
+                      <Plus size={14} /> <span>Start {cat.name}</span>
+                    </button>
+                  </div>
                 );
               })}
-            </ol>
+            </div>
+          </div>
 
-            {open && (
-              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.75rem", alignItems: "center" }}>
-                {j.journey_type === "appointment" && rescheduleFor !== j.id && (
-                  <button type="button" className="btn btn-secondary" onClick={() => { setRescheduleFor(j.id); setRescheduleAt(toLocalInput(j.appointment_at)); }}>
-                    <RefreshCw size={16} /> {t("Appointment time changed", "సమయం మారింది")}
-                  </button>
-                )}
-                {rescheduleFor === j.id && (
-                  <>
-                    <label className="sr-only" htmlFor={`rs-${j.id}`}>New time</label>
-                    <input id={`rs-${j.id}`} type="datetime-local" className="form-control" style={{ maxWidth: 240 }} value={rescheduleAt} onChange={(e) => setRescheduleAt(e.target.value)} />
-                    <button type="button" className="btn btn-primary" onClick={() => proposeReschedule(j)}>{t("Show what changes", "మార్పులు చూపించు")}</button>
-                    <button type="button" className="btn btn-ghost" onClick={() => setRescheduleFor(null)}>{t("Close", "మూసివేయి")}</button>
-                  </>
-                )}
-                <button type="button" className="btn btn-ghost" onClick={() => cancelJourney(j)}>
-                  <XCircle size={16} /> {t("Cancel journey", "రద్దు చేయి")}
+          {/* Care Journeys List */}
+          <div className="card">
+            <div className="card-header" style={{ flexWrap: "wrap" }}>
+              <h3 className="card-title">
+                Your Care Journeys ({journeys.length})
+              </h3>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <select
+                  aria-label="Filter by status"
+                  className="form-control"
+                  style={{ width: "auto" }}
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="active">Active</option>
+                  <option value="paused">Paused</option>
+                  <option value="completed">Completed</option>
+                </select>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => openCreateWithCategory(selectedCategory !== "all" ? selectedCategory : "medical_care")}>
+                  <Plus size={14} /> New Journey
                 </button>
               </div>
-            )}
-          </div>
-        );
-      })}
+            </div>
 
-      {/* 4. Family workload */}
-      {workload.length > 0 && (
-        <div className="card">
-          <h3 className="card-title" style={{ marginBottom: "0.5rem" }}>
-            <Users size={18} style={{ verticalAlign: "text-bottom", marginRight: "0.4rem" }} />
-            {t("Who is helping", "ఎవరు సహాయం చేస్తున్నారు")}
-          </h3>
-          <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)", marginTop: 0 }}>
-            {t(
-              "Based only on what family members declared and the tasks they accepted. No location tracking.",
-              "కుటుంబ సభ్యులు చెప్పిన వివరాల ఆధారంగా మాత్రమే. లొకేషన్ ట్రాకింగ్ లేదు."
-            )}
-          </p>
-          <div className="item-list">
-            {workload.map((w) => (
-              <div key={w.family_member_id} className="item-row" style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
-                <div>
-                  <strong>{w.name}</strong> {w.relationship_label && <span style={{ color: "var(--text-secondary)" }}>({w.relationship_label})</span>}
-                  {w.availability_preferences && <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>{w.availability_preferences}</div>}
-                </div>
-                <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                  <span className="badge badge-warning">{w.offered} {t("asked", "అడిగినవి")}</span>
-                  <span className="badge badge-primary">{w.accepted} {t("accepted", "అంగీకరించినవి")}</span>
-                  <span className="badge badge-success">{w.completed} {t("done", "పూర్తి")}</span>
-                  <span className="badge badge-neutral">{w.declined} {t("declined", "తిరస్కరించినవి")}</span>
-                </div>
+            {loading ? (
+              <p style={{ color: "var(--text-muted)" }}>Loading Care Journeys...</p>
+            ) : journeys.length === 0 ? (
+              <div style={{ textAlign: "center", padding: "1.5rem 0.5rem", color: "var(--text-secondary)" }}>
+                <p style={{ margin: "0 0 0.75rem" }}>
+                  No care journeys match this view yet. Pick any category above or click &ldquo;Create New Journey&rdquo; to build an AI-powered care plan.
+                </p>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => openCreateWithCategory("medical_care")}>
+                  <Plus size={14} /> Create New Journey
+                </button>
               </div>
-            ))}
+            ) : (
+              <div className="grid-2">
+                {journeys.map((j) => {
+                  const Icon = getCategoryIcon(j.category_icon);
+                  return (
+                    <div key={j.id} className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "0.75rem" }}>
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem", marginBottom: "0.4rem" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                            <Icon size={18} color="var(--primary)" />
+                            <Link to={`/journeys/${j.id}`} style={{ fontWeight: 700, fontSize: "1.02rem" }}>
+                              {j.title}
+                            </Link>
+                          </div>
+                          <span className={`badge ${journeyStatusBadge(j.status)}`}>{j.status}</span>
+                        </div>
+
+                        <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginBottom: "0.45rem" }}>
+                          {j.category_name} · {j.start_date || "Today"}{j.end_date ? ` → ${j.end_date}` : ""}
+                        </div>
+                        <p style={{ margin: "0 0 0.65rem", fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+                          {(j.description || "").slice(0, 140)}
+                          {(j.description || "").length > 140 ? "..." : ""}
+                        </p>
+
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem", marginBottom: "0.25rem" }}>
+                          <span>{j.task_counts?.completed || 0}/{j.task_counts?.total || 0} tasks done</span>
+                          <strong>{j.progress_percentage}%</strong>
+                        </div>
+                        <div className="progress-track">
+                          <div className="progress-fill" style={{ width: `${j.progress_percentage}%` }} />
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center" }}>
+                        <Link to={`/journeys/${j.id}`} className="btn btn-primary btn-sm">
+                          <span>Open Journey</span>
+                          <ArrowRight size={14} />
+                        </Link>
+
+                        <div style={{ display: "flex", gap: "0.35rem" }}>
+                          {j.status === "active" && (
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleQuickStatus(j, "paused")} title="Pause journey">
+                              <PauseCircle size={14} />
+                            </button>
+                          )}
+                          {j.status === "paused" && (
+                            <button type="button" className="btn btn-teal btn-sm" onClick={() => handleQuickStatus(j, "active")} title="Resume journey">
+                              <PlayCircle size={14} />
+                            </button>
+                          )}
+                          {j.status !== "completed" && (
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleQuickStatus(j, "completed")} title="Complete journey">
+                              <CheckCircle2 size={14} />
+                            </button>
+                          )}
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleDelete(j)} title="Delete journey">
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        </div>
+        </>
       )}
     </div>
   );

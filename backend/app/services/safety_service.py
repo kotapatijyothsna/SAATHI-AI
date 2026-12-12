@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -364,10 +365,9 @@ def update_trusted_contact(db: Session, contact: TrustedContact, data: TrustedCo
 
 def verify_trusted_contact_details(db: Session, contact: TrustedContact) -> TrustedContact:
     """Validate syntax & format of email and mobile number and update verification flags."""
-    from backend.app.services.WhatsAppService import is_valid_phone_number
-
+    digits = re.sub(r"\D", "", contact.phone or "")
     contact.email_verified = bool(contact.email and "@" in contact.email and "." in contact.email.split("@", 1)[1])
-    contact.phone_verified = bool(is_valid_phone_number(contact.phone))
+    contact.phone_verified = 8 <= len(digits) <= 15
     db.commit()
     db.refresh(contact)
     return contact

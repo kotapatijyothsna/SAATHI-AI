@@ -38,7 +38,7 @@ class TrustedContact(Base):
     relationship_label = Column(String(80), nullable=True)
     phone = Column(String(40), nullable=True)
     email = Column(String(255), nullable=True)
-    preferred_channels = Column(String(30), default="email", nullable=False)  # email, whatsapp, both
+    preferred_channels = Column(String(30), default="email", nullable=False)  # email
     email_verified = Column(Boolean, default=False, nullable=False)
     phone_verified = Column(Boolean, default=False, nullable=False)
     notify_consent = Column(Boolean, default=False, nullable=False)
@@ -151,7 +151,7 @@ class DeliveryStatus(Base):
     trusted_contact_id = Column(Integer, ForeignKey("trusted_contacts.id", ondelete="SET NULL"), nullable=True)
     contact_name = Column(String(150), nullable=False)
     recipient_address = Column(String(255), nullable=True)
-    channel = Column(String(40), default="in_app", nullable=False)  # email, whatsapp, in_app
+    channel = Column(String(40), default="in_app", nullable=False)  # email, in_app
     delivery_state = Column(String(40), default="delivered", nullable=False)
     acknowledged = Column(Boolean, default=False, nullable=False)
     acknowledged_at = Column(DateTime(timezone=True), nullable=True)

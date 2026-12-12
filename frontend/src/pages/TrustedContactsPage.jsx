@@ -16,7 +16,6 @@ export default function TrustedContactsPage() {
     relationship_label: "",
     phone: "",
     email: "",
-    preferred_channels: "email",
     notify_consent: false,
     is_primary: false,
   });
@@ -48,7 +47,6 @@ export default function TrustedContactsPage() {
       relationship_label: "",
       phone: "",
       email: "",
-      preferred_channels: "email",
       notify_consent: false,
       is_primary: false,
     });
@@ -62,7 +60,7 @@ export default function TrustedContactsPage() {
       relationship_label: form.relationship_label || null,
       phone: form.phone || null,
       email: form.email || null,
-      preferred_channels: form.preferred_channels,
+      preferred_channels: "email",
       notify_consent: form.notify_consent,
       is_primary: form.is_primary,
     };
@@ -103,7 +101,6 @@ export default function TrustedContactsPage() {
       relationship_label: c.relationship_label || "",
       phone: c.phone || "",
       email: c.email || "",
-      preferred_channels: c.preferred_channels || "email",
       notify_consent: c.notify_consent,
       is_primary: c.is_primary,
     });
@@ -126,12 +123,12 @@ export default function TrustedContactsPage() {
     <div>
       <div style={{ marginBottom: "1.25rem" }}>
         <h1 style={{ margin: "0 0 0.25rem", fontSize: "1.5rem" }}>
-          {t("Trusted Contacts (Email & WhatsApp)", "నమ్మకమైన వ్యక్తులు (ఇమెయిల్ & వాట్సాప్)")}
+          {t("Trusted Contacts", "నమ్మకమైన వ్యక్తులు")}
         </h1>
         <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.92rem" }}>
           {t(
-            "Add trusted contacts, choose Email or WhatsApp Cloud API channels, verify details, and manage consent.",
-            "నమ్మకమైన వారి వివరాలు, Email లేదా WhatsApp అనుమతులు నిర్వహించండి."
+            "Add trusted contacts, verify email and phone details, and manage notification consent.",
+            "నమ్మకమైన వారి వివరాలు, Email అనుమతులు నిర్వహించండి."
           )}
         </p>
       </div>
@@ -140,8 +137,7 @@ export default function TrustedContactsPage() {
         <Shield size={18} style={{ flexShrink: 0, marginTop: "2px" }} />
         <div>
           <strong>Consent Control:</strong> SAATHI AI only sends automatic safety check-in and SOS
-          notifications (via Resend Email and/or official WhatsApp Business Cloud API) to contacts
-          with <strong>Notification Consent</strong> enabled.
+          notifications (via Email) to contacts with <strong>Notification Consent</strong> enabled.
         </div>
       </div>
 
@@ -179,7 +175,7 @@ export default function TrustedContactsPage() {
                 />
               </div>
               <div className="form-group">
-                <label className="form-label" htmlFor="tc-phone">Mobile Number (for WhatsApp Cloud API, with country code)</label>
+                <label className="form-label" htmlFor="tc-phone">Phone Number (optional)</label>
                 <input
                   id="tc-phone"
                   type="text"
@@ -191,31 +187,16 @@ export default function TrustedContactsPage() {
               </div>
             </div>
 
-            <div className="grid-2" style={{ gap: "0.75rem" }}>
-              <div className="form-group">
-                <label className="form-label" htmlFor="tc-email">Email (for Resend email notifications)</label>
-                <input
-                  id="tc-email"
-                  type="email"
-                  className="form-control"
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder="contact@example.com"
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label" htmlFor="tc-chan">Preferred Notification Channels</label>
-                <select
-                  id="tc-chan"
-                  className="form-control"
-                  value={form.preferred_channels}
-                  onChange={(e) => setForm({ ...form, preferred_channels: e.target.value })}
-                >
-                  <option value="email">Email Only</option>
-                  <option value="whatsapp">WhatsApp Only</option>
-                  <option value="both">Both Email & WhatsApp</option>
-                </select>
-              </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="tc-email">Email (for emergency & check-in alerts)</label>
+              <input
+                id="tc-email"
+                type="email"
+                className="form-control"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                placeholder="contact@example.com"
+              />
             </div>
 
             <div className="form-group" style={{ flexDirection: "row", alignItems: "center", gap: "0.6rem" }}>

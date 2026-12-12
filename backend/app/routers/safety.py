@@ -1,6 +1,6 @@
 """Safety check-ins and trusted contacts endpoints."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
@@ -14,7 +14,6 @@ from backend.app.schemas.safety import (
     EmergencyTriggerRequest,
     FalseAlarmReportRequest,
     LocationUpdateRequest,
-    NearbyFacilitiesResponse,
     SafetyCheckinCreate,
     SafetyCheckinOut,
     SafetySettingsOut,
@@ -23,7 +22,7 @@ from backend.app.schemas.safety import (
     TrustedContactOut,
     TrustedContactUpdate,
 )
-from backend.app.services import DeliveryStatusService, EmergencyService, NearbyPlacesService, safety_service
+from backend.app.services import DeliveryStatusService, EmergencyService, safety_service
 
 router = APIRouter(prefix="/api/safety", tags=["Safety & Trusted Contacts"])
 
@@ -252,23 +251,6 @@ def submit_sos_location(
         accuracy_meters=payload.location_accuracy_meters,
     )
     return EmergencyEventOut.model_validate(updated)
-
-
-@router.get("/nearby-facilities", response_model=NearbyFacilitiesResponse)
-async def get_nearby_emergency_facilities(
-    lat: float = Query(..., ge=-90.0, le=90.0),
-    lon: float = Query(..., ge=-180.0, le=180.0),
-    radius_meters: int = Query(default=5000, ge=500, le=25000),
-    category: str = Query(default="all"),
-    current_user: User = Depends(get_current_user),
-):
-    data = await NearbyPlacesService.find_nearby_emergency_facilities(
-        latitude=lat,
-        longitude=lon,
-        radius_meters=radius_meters,
-        category=category,
-    )
-    return NearbyFacilitiesResponse(**data)
 
 
 @router.post("/sos/{event_id}/cancel", response_model=EmergencyEventOut)

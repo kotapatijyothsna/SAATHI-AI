@@ -1,4 +1,4 @@
-"""DeliveryStatusService: tracks email/whatsapp/in-app delivery separately from human acknowledgement."""
+"""DeliveryStatusService: tracks email and in-app delivery separately from human acknowledgement."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def record_delivery(
     recipient_address: Optional[str] = None,
 ) -> DeliveryStatus:
     """Create a DeliveryStatus row; human acknowledgement starts False."""
-    safe_channel = channel if channel in ("email", "whatsapp", "in_app") else "email"
+    safe_channel = channel if channel in ("email", "in_app") else "email"
     entry = DeliveryStatus(
         user_id=user_id,
         emergency_event_id=emergency_event_id,

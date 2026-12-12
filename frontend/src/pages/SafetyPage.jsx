@@ -3,9 +3,6 @@ import { Link } from "react-router-dom";
 import {
   AlertCircle,
   CheckCircle2,
-  ExternalLink,
-  MapPin,
-  Phone,
   Play,
   Plus,
   ShieldCheck,
@@ -41,13 +38,6 @@ export default function SafetyPage() {
     notes: "",
   });
 
-  // Nearby Verified Emergency Facilities
-  const [facilityCategory, setFacilityCategory] = useState("all");
-  const [coords, setCoords] = useState(null);
-  const [nearbyData, setNearbyData] = useState(null);
-  const [loadingNearby, setLoadingNearby] = useState(false);
-  const [nearbyError, setNearbyError] = useState("");
-
   const [cardRefreshKey, setCardRefreshKey] = useState(0);
 
   const loadData = useCallback(async () => {
@@ -74,47 +64,6 @@ export default function SafetyPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
-
-  const fetchNearbyFacilities = async (lat, lon, cat = facilityCategory) => {
-    setLoadingNearby(true);
-    setNearbyError("");
-    try {
-      const { data } = await api.get("/safety/nearby-facilities", {
-        params: { lat, lon, radius_meters: 5000, category: cat },
-      });
-      setNearbyData(data);
-      if (data.error) setNearbyError(data.error);
-    } catch (err) {
-      setNearbyError(err.response?.data?.detail || "Could not load nearby emergency services.");
-    } finally {
-      setLoadingNearby(false);
-    }
-  };
-
-  const handleFindNearby = (cat = facilityCategory) => {
-    setNearbyError("");
-    if (coords) {
-      fetchNearbyFacilities(coords.latitude, coords.longitude, cat);
-      return;
-    }
-    if (!("geolocation" in navigator)) {
-      setNearbyError("Browser geolocation is unavailable on this device.");
-      return;
-    }
-    setLoadingNearby(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const next = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
-        setCoords(next);
-        fetchNearbyFacilities(next.latitude, next.longitude, cat);
-      },
-      (err) => {
-        setLoadingNearby(false);
-        setNearbyError(`GPS permission required to locate nearby facilities (${err.message}).`);
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
-  };
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -213,8 +162,8 @@ export default function SafetyPage() {
           </h1>
           <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.92rem" }}>
             {t(
-              "Trigger confirmed SOS alerts with GPS & maps link, locate nearby hospitals/police/fire stations, and manage check-ins.",
-              "GPS లొకేషన్‌తో SOS పంపండి, సమీప ఆసుపత్రులు/పోలీస్/ఫైర్ స్టేషన్లు చూడండి."
+              "Trigger confirmed SOS alerts with GPS & maps link, manage safety check-ins, and review email delivery status.",
+              "GPS లొకేషన్‌తో SOS పంపండి, సేఫ్టీ చెక్-ఇన్లు మరియు ఇమెయిల్ అలర్ట్‌లను నిర్వహించండి."
             )}
           </p>
         </div>
@@ -226,98 +175,12 @@ export default function SafetyPage() {
 
       {/* Prominent SOS Emergency Trigger */}
       <div className="card" style={{ marginBottom: "1.25rem" }}>
-        <SOSButton
-          onEventCreated={() => loadData()}
-          onLocationFound={(loc) => {
-            setCoords(loc);
-            fetchNearbyFacilities(loc.latitude, loc.longitude, facilityCategory);
-          }}
-        />
+        <SOSButton onEventCreated={() => loadData()} />
       </div>
 
       {/* Emergency Contact Card with Approved Address, 112 & Consented Contacts */}
       <div style={{ marginBottom: "1.25rem" }}>
         <EmergencyInfoCard refreshKey={cardRefreshKey} />
-      </div>
-
-      {/* Nearby Verified Emergency Facilities */}
-      <div className="card" style={{ marginBottom: "1.25rem" }}>
-        <div className="card-header" style={{ flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <MapPin size={18} color="var(--danger)" />
-            <h3 className="card-title">Nearby Emergency Facilities (Hospitals, Police, Fire)</h3>
-          </div>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
-            <select
-              aria-label="Filter nearby emergency facility type"
-              className="form-control"
-              style={{ width: "auto" }}
-              value={facilityCategory}
-              onChange={(e) => {
-                const nextCat = e.target.value;
-                setFacilityCategory(nextCat);
-                if (coords) fetchNearbyFacilities(coords.latitude, coords.longitude, nextCat);
-              }}
-            >
-              <option value="all">All Facilities</option>
-              <option value="hospital">Hospitals</option>
-              <option value="police">Police Stations</option>
-              <option value="fire_station">Fire Stations</option>
-            </select>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => handleFindNearby(facilityCategory)}
-              disabled={loadingNearby}
-            >
-              <MapPin size={14} />
-              <span>{loadingNearby ? "Searching Nearby..." : "Find Nearby Facilities"}</span>
-            </button>
-          </div>
-        </div>
-
-        <p style={{ margin: "0 0 0.75rem", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
-          {nearbyData?.safety_note ||
-            "SAATHI AI never shares private user details automatically with nearby facilities. Open Directions or call a verified public facility directly."}
-        </p>
-
-        {nearbyError && <div className="alert alert-warning">{nearbyError}</div>}
-
-        {nearbyData?.facilities?.length > 0 && (
-          <div className="item-list">
-            {nearbyData.facilities.map((fac, idx) => (
-              <div key={`${fac.name}-${idx}`} className="item-row" style={{ flexWrap: "wrap" }}>
-                <div>
-                  <div style={{ fontWeight: 600 }}>
-                    {fac.name}{" "}
-                    <span className="badge badge-primary">{fac.category.replace("_", " ")}</span>{" "}
-                    <span className="badge badge-neutral">{fac.distance_km} km</span>
-                  </div>
-                  <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-                    {fac.address} · {fac.source}
-                  </div>
-                </div>
-                <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-                  <a
-                    href={fac.directions_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn btn-teal btn-sm"
-                  >
-                    <ExternalLink size={14} />
-                    <span>Directions</span>
-                  </a>
-                  {fac.phone && (
-                    <a href={`tel:${fac.phone}`} className="btn btn-secondary btn-sm">
-                      <Phone size={14} />
-                      <span>Call ({fac.phone})</span>
-                    </a>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
 
       <div className="alert alert-info">
@@ -476,7 +339,7 @@ export default function SafetyPage() {
 
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title">Email & WhatsApp Delivery vs Acknowledgement</h3>
+            <h3 className="card-title">Email Delivery vs Acknowledgement</h3>
             <span className="badge badge-neutral">{sosEvents.length} SOS / {deliveries.length} Deliveries</span>
           </div>
 

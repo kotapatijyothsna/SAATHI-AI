@@ -69,14 +69,6 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM_NAME: str = "SAATHI AI"
 
-    WHATSAPP_ACCESS_TOKEN: str = ""
-    WHATSAPP_PHONE_NUMBER_ID: str = ""
-    WHATSAPP_API_VERSION: str = "v20.0"
-    WHATSAPP_TEMPLATE_NAME: str = "saathi_sos_alert"
-    WHATSAPP_TEMPLATE_LANGUAGE: str = "en_US"
-
-    GOOGLE_PLACES_API_KEY: str = ""
-
     def is_production(self) -> bool:
         return self.ENVIRONMENT.strip().lower() == "production"
 
@@ -149,16 +141,6 @@ class Settings(BaseSettings):
             return True
         sender_ok, _, _ = self.validate_sender_identity()
         return self.is_resend_key_configured() and sender_ok
-
-    def is_whatsapp_configured(self) -> bool:
-        token = (self.WHATSAPP_ACCESS_TOKEN or "").strip()
-        phone_id = (self.WHATSAPP_PHONE_NUMBER_ID or "").strip()
-        return (
-            bool(token)
-            and token != "your_whatsapp_cloud_api_token"
-            and bool(phone_id)
-            and phone_id != "your_whatsapp_phone_number_id"
-        )
 
 
 @lru_cache

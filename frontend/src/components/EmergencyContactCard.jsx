@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CheckCircle2, Mail, MessageCircle, Send, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Mail, Send, ShieldCheck } from "lucide-react";
 import { useAccessibility } from "../context/AccessibilityContext";
 import api from "../services/api";
 
@@ -93,9 +93,7 @@ export default function EmergencyContactCard({
         </div>
         <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
           {contact.is_primary && <span className="badge badge-primary">{t("Primary", "ప్రధానం")}</span>}
-          <span className="badge badge-neutral">
-            Channel: {(contact.preferred_channels || "email").toUpperCase()}
-          </span>
+          <span className="badge badge-neutral">Email Alerts</span>
           {contact.email_verified && <span className="badge badge-success">Email Verified</span>}
           {contact.phone_verified && <span className="badge badge-success">Mobile Verified</span>}
           <span className={`badge ${contact.notify_consent ? "badge-teal" : "badge-neutral"}`}>
@@ -154,7 +152,7 @@ export default function EmergencyContactCard({
             className={`btn btn-sm ${contact.notify_consent ? "btn-secondary" : "btn-teal"}`}
             onClick={() => onToggleConsent(contact)}
           >
-            {contact.preferred_channels === "whatsapp" ? <MessageCircle size={14} /> : <Mail size={14} />}
+            <Mail size={14} />
             <span>
               {contact.notify_consent
                 ? t("Disable Alerts", "అలర్ట్ ఆపండి")

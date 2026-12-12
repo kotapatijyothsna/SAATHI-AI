@@ -1,11 +1,11 @@
-"""Safety check-in, trusted contacts (Email + WhatsApp), SOS GPS, and nearby emergency facility schemas."""
+"""Safety check-in, trusted contacts (Email), and SOS GPS schemas."""
 
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
-PreferredChannel = Literal["email", "whatsapp", "both"]
+PreferredChannel = Literal["email"]
 
 
 class SafetyCheckinCreate(BaseModel):
@@ -65,6 +65,11 @@ class TrustedContactOut(BaseModel):
     phone: Optional[str] = None
     email: Optional[str] = None
     preferred_channels: str = "email"
+
+    @field_validator("preferred_channels", mode="before")
+    @classmethod
+    def _normalize_channel(cls, v: Optional[str]) -> str:
+        return "email"
     email_verified: bool = False
     phone_verified: bool = False
     notify_consent: bool
@@ -177,26 +182,3 @@ class EmergencyCardOut(BaseModel):
     ambulance_number: str = "108"
     consented_contacts: list[TrustedContactOut] = []
     disclaimer: str
-
-
-class NearbyFacilityOut(BaseModel):
-    name: str
-    category: str
-    address: str
-    distance_meters: int
-    distance_km: float
-    phone: Optional[str] = None
-    latitude: float
-    longitude: float
-    directions_url: str
-    source: str
-
-
-class NearbyFacilitiesResponse(BaseModel):
-    latitude: float
-    longitude: float
-    radius_meters: int
-    provider: str
-    facilities: list[NearbyFacilityOut] = []
-    error: Optional[str] = None
-    safety_note: str

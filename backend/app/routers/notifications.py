@@ -1,4 +1,4 @@
-"""In-app notifications, Sound Preferences, and Resend/WhatsApp status endpoints."""
+"""In-app notifications, Sound Preferences, and Email status endpoints."""
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -65,12 +65,11 @@ def get_email_status(
     deliveries = [
         d
         for d in DeliveryStatusService.list_delivery_statuses(db, current_user.id, limit=25)
-        if d.channel in ("email", "whatsapp")
+        if d.channel == "email"
     ]
     return EmailStatusResponse(
         email_configured=settings.is_email_configured(),
         email_provider=settings.email_provider(),
-        whatsapp_configured=settings.is_whatsapp_configured(),
         sender_email=(settings.SMTP_USER.strip() if settings.is_smtp_configured() else (settings.EMAIL_FROM or "").strip()) or None,
         sender_domain_mode="smtp" if settings.is_smtp_configured() else domain_mode,
         sender_notice=(

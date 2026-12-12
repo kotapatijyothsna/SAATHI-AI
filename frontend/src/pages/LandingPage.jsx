@@ -117,7 +117,7 @@ export default function LandingPage() {
           <div>
             <strong>Privacy-First Architecture:</strong> User accounts are isolated with Argon2 password
             hashing and JWT authentication, featuring high-speed AI Chat, Voice Assistant, Medicine Notes,
-            SOS Emergency & Nearby Facilities, and 1-Day-Before Meeting Reminders.
+            SOS Emergency Alerts, and 1-Day-Before Meeting Reminders.
           </div>
         </div>
       </main>

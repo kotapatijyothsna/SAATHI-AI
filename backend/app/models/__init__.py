@@ -19,8 +19,17 @@ from backend.app.models.companion import (
     SOSAlert,
     TrustedContact,
 )
-from backend.app.models.journey import CareJourney, JourneyChangeProposal, JourneyStep
 from backend.app.models.household import HouseholdTask, ShoppingListItem
+from backend.app.models.journey import (
+    CareJourney,
+    CareJourneyCategory,
+    CareJourneyCheckIn,
+    CareJourneyProgress,
+    CareJourneyReminder,
+    CareJourneyTask,
+    JourneyChangeProposal,
+    JourneyStep,
+)
 from backend.app.models.medication import Medication, MedicationReminder
 from backend.app.models.notification import Notification, NotificationPreferences
 from backend.app.models.reminder import Reminder
@@ -54,6 +63,11 @@ __all__ = [
     "FamilyMessage",
     "AuditLog",
     "CareJourney",
+    "CareJourneyCategory",
+    "CareJourneyTask",
+    "CareJourneyProgress",
+    "CareJourneyCheckIn",
+    "CareJourneyReminder",
     "JourneyStep",
     "JourneyChangeProposal",
 ]

@@ -12,7 +12,6 @@ export default function NotificationsPage() {
     sound_enabled: true,
     sound_volume: 0.7,
     email_enabled: true,
-    whatsapp_enabled: false,
   });
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -53,7 +52,6 @@ export default function NotificationsPage() {
         sound_enabled: merged.sound_enabled,
         sound_volume: Number(merged.sound_volume),
         email_enabled: merged.email_enabled,
-        whatsapp_enabled: merged.whatsapp_enabled,
       });
       setPrefs(data);
       setStatus("Sound and notification preferences saved.");

@@ -37,7 +37,6 @@ class NotificationPreferences(Base):
     sound_enabled = Column(Boolean, default=True, nullable=False)
     sound_volume = Column(Float, default=0.7, nullable=False)
     email_enabled = Column(Boolean, default=True, nullable=False)
-    whatsapp_enabled = Column(Boolean, default=False, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
     user = relationship("User", back_populates="notification_preferences")
