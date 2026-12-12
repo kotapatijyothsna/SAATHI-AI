@@ -69,7 +69,9 @@ export default function JourneysPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [dashRes, catRes, jRes] = await Promise.all([
+      // Load independently so one failing request never blanks the whole page
+      // (e.g. categories still populate the form even if the journey list fails).
+      const [dashRes, catRes, jRes] = await Promise.allSettled([
         api.get("/v1/care-journeys/dashboard"),
         api.get("/v1/care-journeys/categories"),
         api.get("/v1/care-journeys", {
@@ -79,10 +81,30 @@ export default function JourneysPage() {
           },
         }),
       ]);
-      setDashboard(dashRes.data);
-      setCategories(catRes.data);
-      setJourneys(jRes.data);
-      setError("");
+      if (dashRes.status === "fulfilled") setDashboard(dashRes.value.data);
+      if (catRes.status === "fulfilled") {
+        const cats = Array.isArray(catRes.value.data) ? catRes.value.data : [];
+        setCategories(cats);
+        // Make sure the form always has a valid category selected.
+        setForm((prev) =>
+          cats.length > 0 && !cats.some((c) => c.slug === prev.category)
+            ? { ...prev, category: cats[0].slug }
+            : prev
+        );
+      }
+      if (jRes.status === "fulfilled") setJourneys(jRes.value.data);
+
+      const failed = [dashRes, catRes, jRes].find((r) => r.status === "rejected");
+      if (failed) {
+        const status = failed.reason?.response?.status;
+        setError(
+          status >= 500
+            ? "Care Journeys service hit a server error. If this persists, run the database migrations (alembic upgrade head) and restart the backend."
+            : failed.reason?.response?.data?.detail || "Some Care Journey data could not be loaded."
+        );
+      } else {
+        setError("");
+      }
     } catch (err) {
       setError(err.response?.data?.detail || "Could not load Care Journeys.");
     } finally {
