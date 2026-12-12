@@ -158,7 +158,12 @@ export default function DashboardPage() {
   };
 
   if (loading) {
-    return <div className="card">Loading your daily overview...</div>;
+    return (
+      <div className="loader-screen">
+        <div className="loader-orb" />
+        <span>Loading your daily overview...</span>
+      </div>
+    );
   }
 
   if (error && !summary) {
@@ -171,6 +176,7 @@ export default function DashboardPage() {
     <div>
       {/* Header */}
       <div
+        className="dash-hero"
         style={{
           display: "flex",
           justifyContent: "space-between",

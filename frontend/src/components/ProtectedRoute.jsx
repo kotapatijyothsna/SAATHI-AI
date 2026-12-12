@@ -6,8 +6,9 @@ export default function ProtectedRoute({ children }) {
 
   if (loading) {
     return (
-      <div style={{ padding: "3rem", textAlign: "center", color: "var(--text-secondary)" }}>
-        Loading your SAATHI AI workspace...
+      <div className="loader-screen" style={{ minHeight: "100vh" }}>
+        <div className="loader-orb" />
+        <span>Loading your SAATHI AI workspace...</span>
       </div>
     );
   }

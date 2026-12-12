@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Bell,
   CalendarClock,
@@ -62,6 +62,7 @@ export default function DashboardLayout() {
   } = useAccessibility();
 
   const navigate = useNavigate();
+  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
@@ -160,6 +161,11 @@ export default function DashboardLayout() {
 
   return (
     <div className="app-shell">
+      <div
+        className={`sidebar-backdrop ${sidebarOpen ? "open" : ""}`}
+        onClick={() => setSidebarOpen(false)}
+        aria-hidden="true"
+      />
       <aside className={`sidebar ${sidebarOpen ? "open" : ""}`} aria-label="Main Navigation">
         <div className="brand-row">
           <div className="brand-mark">S</div>
@@ -193,9 +199,18 @@ export default function DashboardLayout() {
         </nav>
 
         <div className="sidebar-footer">
-          <div style={{ padding: "0.25rem 0.5rem" }}>
-            <div style={{ fontWeight: 600, fontSize: "0.9rem" }}>{user?.full_name}</div>
-            <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>{user?.email}</div>
+          <div className="user-chip">
+            <div className="user-avatar" aria-hidden="true">
+              {(user?.full_name || "S").trim().charAt(0).toUpperCase()}
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600, fontSize: "0.9rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {user?.full_name}
+              </div>
+              <div style={{ fontSize: "0.76rem", color: "var(--text-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {user?.email}
+              </div>
+            </div>
           </div>
           <button type="button" className="btn btn-secondary" onClick={handleLogout}>
             <LogOut size={16} />
@@ -397,7 +412,9 @@ export default function DashboardLayout() {
               </div>
             </div>
           )}
-          <Outlet />
+          <div key={location.pathname} className="page-transition">
+            <Outlet />
+          </div>
         </main>
       </div>
 
@@ -405,7 +422,7 @@ export default function DashboardLayout() {
       {captionsEnabled && captionText && (
         <div className="caption-bar" role="status" aria-live="polite" aria-label="Live spoken captions">
           <div>
-            <strong style={{ fontSize: "0.78rem", color: "#93c5fd", display: "block" }}>
+            <strong style={{ fontSize: "0.78rem", color: "var(--amber)", display: "block" }}>
               {t("Captions", "క్యాప్షన్లు")}
             </strong>
             <span style={{ fontSize: "0.95rem" }}>{captionText}</span>
