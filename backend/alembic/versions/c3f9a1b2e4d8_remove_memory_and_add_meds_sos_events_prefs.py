@@ -49,11 +49,11 @@ def upgrade() -> None:
                 )
             if "email_verified" not in tc_cols:
                 batch_op.add_column(
-                    sa.Column("email_verified", sa.Boolean(), nullable=False, server_default=sa.text("0"))
+                    sa.Column("email_verified", sa.Boolean(), nullable=False, server_default=sa.false())
                 )
             if "phone_verified" not in tc_cols:
                 batch_op.add_column(
-                    sa.Column("phone_verified", sa.Boolean(), nullable=False, server_default=sa.text("0"))
+                    sa.Column("phone_verified", sa.Boolean(), nullable=False, server_default=sa.false())
                 )
 
     if "emergency_events" in existing_tables:
@@ -210,7 +210,7 @@ def downgrade() -> None:
 
     with op.batch_alter_table("user_profiles", schema=None) as batch_op:
         batch_op.add_column(
-            sa.Column("memory_consent", sa.Boolean(), nullable=False, server_default=sa.text("0"))
+            sa.Column("memory_consent", sa.Boolean(), nullable=False, server_default=sa.false())
         )
 
     op.create_table(

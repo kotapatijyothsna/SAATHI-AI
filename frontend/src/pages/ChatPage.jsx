@@ -12,7 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useAccessibility } from "../context/AccessibilityContext";
-import api from "../services/api";
+import api, { API_BASE_URL } from "../services/api";
 
 const QUICK_PROMPTS = [
   "Create a reminder for 8 PM to drink water",
@@ -81,7 +81,7 @@ export default function ChatPage() {
 
     try {
       const token = localStorage.getItem("saathi_token");
-      const resp = await fetch("/api/chat/stream", {
+      const resp = await fetch(`${API_BASE_URL}/chat/stream`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -89,6 +89,15 @@ export default function ChatPage() {
         },
         body: JSON.stringify({ message: clean, require_confirmation: requireConfirm }),
       });
+
+      if (resp.status === 401) {
+        const currentPath = window.location.pathname;
+        if (currentPath !== "/login" && currentPath !== "/register" && currentPath !== "/") {
+          localStorage.removeItem("saathi_token");
+          window.location.href = "/login";
+        }
+        throw new Error("Session expired. Please log in again.");
+      }
 
       if (!resp.ok || !resp.body) {
         const errData = await resp.json().catch(() => ({}));

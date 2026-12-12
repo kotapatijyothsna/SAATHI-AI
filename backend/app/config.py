@@ -46,6 +46,8 @@ class Settings(BaseSettings):
 
     FRONTEND_URL: str = "http://localhost:5173"
     BACKEND_URL: str = "http://localhost:8000"
+    CORS_ORIGINS: str = ""
+    SAATHI_DEMO_MODE: bool = False
 
     DEFAULT_LANGUAGE: str = "en"
     TIMEZONE: str = "Asia/Kolkata"
@@ -71,6 +73,31 @@ class Settings(BaseSettings):
 
     def is_production(self) -> bool:
         return self.ENVIRONMENT.strip().lower() == "production"
+
+    def cors_origins_list(self) -> list[str]:
+        origins: list[str] = []
+        seen: set[str] = set()
+
+        def _add(raw: str) -> None:
+            cleaned = (raw or "").strip().rstrip("/")
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                origins.append(cleaned)
+
+        for item in (self.CORS_ORIGINS or "").split(","):
+            _add(item)
+
+        frontend_origin = (self.FRONTEND_URL or "").strip().rstrip("/")
+        if frontend_origin:
+            is_local_default = frontend_origin in ("http://localhost:5173", "http://127.0.0.1:5173")
+            if not self.is_production() or not is_local_default:
+                _add(frontend_origin)
+
+        if not self.is_production():
+            _add("http://localhost:5173")
+            _add("http://127.0.0.1:5173")
+
+        return origins
 
     def has_secure_secret_key(self) -> bool:
         key = (self.SECRET_KEY or "").strip()

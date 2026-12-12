@@ -10,7 +10,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r backend/requirements.txt
-    startCommand: alembic -c backend/alembic.ini upgrade head && uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
+    startCommand: alembic -c backend/alembic.ini upgrade head && uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /api/health
     envVars:
       - key: ENVIRONMENT
@@ -27,6 +27,12 @@ services:
         value: auto
       - key: FRONTEND_URL
         sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: SAATHI_DEMO_MODE
+        value: "false"
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
       # Render free instances have 512 MB RAM, which is insufficient for Whisper Small (~460 MB model + runtime).
       # Set ENABLE_LOCAL_WHISPER=true only when deploying on a 2 GB+ instance or dedicated speech worker.
       - key: ENABLE_LOCAL_WHISPER

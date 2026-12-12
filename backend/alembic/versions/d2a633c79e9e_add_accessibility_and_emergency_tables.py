@@ -64,14 +64,14 @@ def upgrade() -> None:
 
     with op.batch_alter_table('user_profiles', schema=None) as batch_op:
         batch_op.add_column(sa.Column('font_scale', sa.String(length=20), nullable=False, server_default='normal'))
-        batch_op.add_column(sa.Column('high_contrast', sa.Boolean(), nullable=False, server_default=sa.text('0')))
-        batch_op.add_column(sa.Column('captions_enabled', sa.Boolean(), nullable=False, server_default=sa.text('1')))
+        batch_op.add_column(sa.Column('high_contrast', sa.Boolean(), nullable=False, server_default=sa.false()))
+        batch_op.add_column(sa.Column('captions_enabled', sa.Boolean(), nullable=False, server_default=sa.true()))
         batch_op.add_column(sa.Column('speech_rate', sa.Float(), nullable=False, server_default=sa.text('1.0')))
-        batch_op.add_column(sa.Column('elderly_mode', sa.Boolean(), nullable=False, server_default=sa.text('0')))
-        batch_op.add_column(sa.Column('low_literacy_mode', sa.Boolean(), nullable=False, server_default=sa.text('0')))
-        batch_op.add_column(sa.Column('emergency_escalation_enabled', sa.Boolean(), nullable=False, server_default=sa.text('0')))
+        batch_op.add_column(sa.Column('elderly_mode', sa.Boolean(), nullable=False, server_default=sa.false()))
+        batch_op.add_column(sa.Column('low_literacy_mode', sa.Boolean(), nullable=False, server_default=sa.false()))
+        batch_op.add_column(sa.Column('emergency_escalation_enabled', sa.Boolean(), nullable=False, server_default=sa.false()))
         batch_op.add_column(sa.Column('escalation_delay_minutes', sa.Integer(), nullable=False, server_default=sa.text('15')))
-        batch_op.add_column(sa.Column('sos_test_mode_default', sa.Boolean(), nullable=False, server_default=sa.text('1')))
+        batch_op.add_column(sa.Column('sos_test_mode_default', sa.Boolean(), nullable=False, server_default=sa.true()))
 
     # ### end Alembic commands ###
 

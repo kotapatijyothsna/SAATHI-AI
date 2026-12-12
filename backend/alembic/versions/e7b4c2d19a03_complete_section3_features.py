@@ -34,23 +34,23 @@ def upgrade() -> None:
                 batch_op.add_column(sa.Column("emergency_medical_notes", sa.Text(), nullable=True))
             if "share_address_in_emergency" not in cols:
                 batch_op.add_column(
-                    sa.Column("share_address_in_emergency", sa.Boolean(), nullable=False, server_default=sa.text("1"))
+                    sa.Column("share_address_in_emergency", sa.Boolean(), nullable=False, server_default=sa.true())
                 )
             if "share_medical_notes_in_emergency" not in cols:
                 batch_op.add_column(
-                    sa.Column("share_medical_notes_in_emergency", sa.Boolean(), nullable=False, server_default=sa.text("0"))
+                    sa.Column("share_medical_notes_in_emergency", sa.Boolean(), nullable=False, server_default=sa.false())
                 )
             if "monitoring_enabled" not in cols:
                 batch_op.add_column(
-                    sa.Column("monitoring_enabled", sa.Boolean(), nullable=False, server_default=sa.text("1"))
+                    sa.Column("monitoring_enabled", sa.Boolean(), nullable=False, server_default=sa.true())
                 )
             if "location_sharing_enabled" not in cols:
                 batch_op.add_column(
-                    sa.Column("location_sharing_enabled", sa.Boolean(), nullable=False, server_default=sa.text("1"))
+                    sa.Column("location_sharing_enabled", sa.Boolean(), nullable=False, server_default=sa.true())
                 )
             if "safety_paused" not in cols:
                 batch_op.add_column(
-                    sa.Column("safety_paused", sa.Boolean(), nullable=False, server_default=sa.text("0"))
+                    sa.Column("safety_paused", sa.Boolean(), nullable=False, server_default=sa.false())
                 )
             if "safety_paused_until" not in cols:
                 batch_op.add_column(sa.Column("safety_paused_until", sa.DateTime(timezone=True), nullable=True))
@@ -58,7 +58,7 @@ def upgrade() -> None:
                 batch_op.add_column(sa.Column("safety_pause_reason", sa.String(length=255), nullable=True))
             if "share_daily_summary" not in cols:
                 batch_op.add_column(
-                    sa.Column("share_daily_summary", sa.Boolean(), nullable=False, server_default=sa.text("0"))
+                    sa.Column("share_daily_summary", sa.Boolean(), nullable=False, server_default=sa.false())
                 )
 
     if "trusted_contacts" in existing_tables:
@@ -72,7 +72,7 @@ def upgrade() -> None:
                 batch_op.add_column(sa.Column("availability_preferences", sa.String(length=255), nullable=True))
             if "is_available" not in tc_cols:
                 batch_op.add_column(
-                    sa.Column("is_available", sa.Boolean(), nullable=False, server_default=sa.text("1"))
+                    sa.Column("is_available", sa.Boolean(), nullable=False, server_default=sa.true())
                 )
 
     if "emergency_events" in existing_tables:
@@ -80,7 +80,7 @@ def upgrade() -> None:
         with op.batch_alter_table("emergency_events", schema=None) as batch_op:
             if "is_false_alarm" not in ev_cols:
                 batch_op.add_column(
-                    sa.Column("is_false_alarm", sa.Boolean(), nullable=False, server_default=sa.text("0"))
+                    sa.Column("is_false_alarm", sa.Boolean(), nullable=False, server_default=sa.false())
                 )
             if "false_alarm_reason" not in ev_cols:
                 batch_op.add_column(sa.Column("false_alarm_reason", sa.Text(), nullable=True))

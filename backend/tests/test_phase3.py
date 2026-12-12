@@ -146,3 +146,45 @@ def test_scheduler_reloads_pending_reminders_after_restart(test_db_session, monk
     count = scheduler_service.sync_all_reminders_from_db()
     assert count == 1
     assert rem.id in scheduled_ids
+
+
+def test_production_cors_origins_and_root_status(client):
+    prod = Settings(
+        ENVIRONMENT="production",
+        FRONTEND_URL="https://saathi-frontend.vercel.app/",
+        CORS_ORIGINS="https://saathi-frontend.vercel.app/, https://preview-saathi.vercel.app ",
+    )
+    origins = prod.cors_origins_list()
+    assert origins == [
+        "https://saathi-frontend.vercel.app",
+        "https://preview-saathi.vercel.app",
+    ]
+    assert "http://localhost:5173" not in origins
+
+    prod_default_local = Settings(ENVIRONMENT="production")
+    assert prod_default_local.cors_origins_list() == []
+
+    root_resp = client.get("/")
+    assert root_resp.status_code == 200
+    assert root_resp.json()["health"] == "/api/health"
+
+
+def test_secret_redaction_filter():
+    import logging
+
+    from backend.app.utils.logging_config import SecretRedactingFilter
+
+    flt = SecretRedactingFilter()
+    rec = logging.LogRecord(
+        name="saathi.test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="Connected to postgresql+psycopg://saathi_user:supersecretpass@db.example.com:5432/saathi_ai with Bearer eyJhbGciOi.test",
+        args=(),
+        exc_info=None,
+    )
+    assert flt.filter(rec) is True
+    assert "supersecretpass" not in rec.msg
+    assert "eyJhbGciOi" not in rec.msg
+    assert "[REDACTED]" in rec.msg

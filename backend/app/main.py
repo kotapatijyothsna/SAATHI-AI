@@ -72,13 +72,7 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-allowed_origins = list(
-    {
-        settings.FRONTEND_URL.rstrip("/"),
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    }
-)
+allowed_origins = settings.cors_origins_list()
 
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
@@ -114,6 +108,17 @@ app.include_router(care_journeys_v1.router)
 app.include_router(family.router)
 app.include_router(voice.router)
 app.include_router(notifications.router)
+
+
+@app.get("/", tags=["Health"])
+def root_status():
+    return {
+        "app": settings.APP_NAME,
+        "status": "ok",
+        "environment": settings.ENVIRONMENT,
+        "health": "/api/health",
+        "docs": "/docs",
+    }
 
 
 @app.get("/api/health", tags=["Health"])

@@ -1,6 +1,6 @@
 """Voice transcription and dedicated Voice Agent Pydantic schemas."""
 
-from typing import Any, Literal, Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 

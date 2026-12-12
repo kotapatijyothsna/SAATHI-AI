@@ -104,7 +104,7 @@ def test_full_demo_journey(client, test_db_session):
     ravi_headers = register_and_auth(client, "journey-ravi@example.com", name="Ravi")
     owner_id = client.get("/api/auth/me", headers=owner_headers).json()["id"]
 
-    ravi_id = _invite(client, owner_headers, ravi_headers, "journey-ravi@example.com", "Ravi", "Evenings only", order=1)
+    _invite(client, owner_headers, ravi_headers, "journey-ravi@example.com", "Ravi", "Evenings only", order=1)
     priya_id = _invite(
         client, owner_headers, priya_headers, "journey-priya@example.com", "Priya", "Happy to do hospital appointments", order=2
     )
